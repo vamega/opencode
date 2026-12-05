@@ -391,6 +391,14 @@ Allow a browser client from another origin.
 $ opencode serve --cors https://app.example.com
 ```
 
+Join a tailnet and listen on port 4096 as a separate Tailscale machine.
+
+```bash
+$ opencode serve --tailscale --tailscale-hostname dev-opencode
+```
+
+See [Tailscale](/cli/web#tailscale) for enrollment and client connection instructions.
+
 View all subcommands and flags.
 
 ```bash

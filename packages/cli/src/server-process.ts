@@ -18,6 +18,7 @@ import { RetainedImage } from "./services/retained-image"
 import { ServiceRegistration } from "./services/service-registration"
 import { RemoteTunnel } from "./services/remote-tunnel"
 import { WebUi } from "./services/web-ui"
+import type { TailnetOptions } from "./services/tailscale"
 import { databasePath } from "./database-path"
 
 export type Mode = "default" | "service" | "stdio"
@@ -27,6 +28,7 @@ export type Options = {
   readonly hostname?: string
   readonly port?: number
   readonly cors?: readonly string[]
+  readonly tailscale?: TailnetOptions
 }
 
 // The process effect lives until server shutdown; tracing it would parent every request to one process-lifetime trace.
@@ -213,6 +215,24 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       const url = HttpServer.formatAddress(server.address)
       console.log(options.mode === "stdio" ? JSON.stringify({ url }) : `server listening on ${url}`)
       if (foreground && !environmentPassword) console.log(`server password ${password}`)
+      if (options.tailscale) {
+        if (!NetAddress.isInetAddress(server.address))
+          return yield* Effect.fail(new Error("Tailscale requires a TCP server"))
+        const { serveTailnet } = yield* Effect.promise(() => import("./services/tailscale"))
+        const host = NetAddress.formatIp(server.address.address)
+        return yield* serveTailnet(
+          options.tailscale,
+          global.state,
+          {
+            host: host === "::" ? "::1" : host === "0.0.0.0" ? "127.0.0.1" : host,
+            port: server.address.port,
+          },
+          (urls) => {
+            remote.urls = urls
+            for (const url of urls) console.log(`tailscale listening on ${url}`)
+          },
+        )
+      }
       return yield* options.mode === "service"
         ? server.shutdown
         : options.mode === "stdio"

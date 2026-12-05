@@ -148,6 +148,24 @@ $ curl -u opencode:a-long-secret http://127.0.0.1:4096/api/info
 `opencode service set password` only applies to the managed background service. `opencode serve` reads
 `OPENCODE_PASSWORD` and otherwise generates a new password on every start.
 
+### Tailscale
+
+Start a foreground server with its own Tailscale machine identity. This uses an embedded userspace node and works on a host without a system Tailscale daemon.
+
+```bash
+$ opencode serve --tailscale --tailscale-hostname dev-opencode
+```
+
+On first use, open the enrollment URL printed in the terminal and sign in to the tailnet. For unattended enrollment, supply a Tailscale auth key in the `TS_AUTHKEY` environment variable. Use `OPENCODE_TAILSCALE_CONTROL_URL` when enrolling with a custom coordination server. OpenCode saves the machine identity under `tailscale/<hostname>` in its state directory and reuses it on restart. Choose a distinct hostname for each independent instance. The default is `opencode`.
+
+The terminal prints the assigned tailnet URL and, unless you set `OPENCODE_PASSWORD`, the generated server password. From another machine on the same tailnet, set `OPENCODE_PASSWORD` to that password and connect to the printed URL. For example, with MagicDNS enabled:
+
+```bash
+$ opencode --server http://dev-opencode:4096
+```
+
+Tailnet grants or ACLs must permit TCP connections to the machine on the chosen port. OpenCode still authenticates requests with its server password. `--tailscale-port` changes the tailnet port (default `4096`). The usual `--hostname` and `--port` options configure the host listener, which defaults to loopback. Stop the foreground server with Ctrl+C to take its tailnet listener offline.
+
 ### Docker
 
 Each release publishes an image to `ghcr.io/anomalyco/opencode`, tagged with its version. The image's entrypoint is

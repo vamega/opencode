@@ -1,0 +1,84 @@
+import { Flock } from "@opencode/util/flock"
+import { Effect, FileSystem, Redacted } from "effect"
+import { createConnection } from "node:net"
+import path from "node:path"
+import type { Duplex } from "node:stream"
+
+export interface TailnetOptions {
+  readonly hostname: string
+  readonly port: number
+  readonly authKey?: Redacted.Redacted<string>
+  readonly controlURL?: string
+}
+
+type Target = { readonly host: string; readonly port: number }
+
+export const serveTailnet = Effect.fnUntraced(function* (
+  options: TailnetOptions,
+  state: string,
+  target: Target,
+  onListen: (urls: string[]) => void,
+) {
+  const { TailscaleNode } = yield* Effect.tryPromise(() => import("tailscale-js"))
+  const fs = yield* FileSystem.FileSystem
+  const dir = path.join(state, "tailscale", options.hostname)
+  yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 })
+  yield* fs.chmod(dir, 0o700)
+  // Running two servers with the same persisted identity would put one machine key on the wire twice.
+  yield* Effect.acquireRelease(
+    Effect.tryPromise(() => Flock.acquire(dir, { dir, timeoutMs: 0 })),
+    (lock) => Effect.promise(() => lock.release()),
+  )
+  const node = yield* Effect.acquireRelease(
+    Effect.try(
+      () =>
+        new TailscaleNode({
+          hostname: options.hostname,
+          dir,
+          authKey: options.authKey === undefined ? undefined : Redacted.value(options.authKey),
+          controlURL: options.controlURL,
+        }),
+    ),
+    (node) => Effect.promise(() => node.close()),
+  )
+  // Register the node finalizer before waiting for login. SIGINT can then cancel a pending enrollment.
+  yield* Effect.tryPromise(() => node.up())
+  const listener = yield* Effect.acquireRelease(
+    Effect.tryPromise(() => node.listen(`:${options.port}`)),
+    (listener) => Effect.sync(() => listener.close()),
+  )
+  const ips = yield* Effect.tryPromise(() => node.ips())
+  if (!ips.length) return yield* Effect.fail(new Error("The Tailscale node has no assigned IP address"))
+  const sockets = new Set<Duplex>()
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const socket of sockets) socket.destroy()
+    }),
+  )
+  onListen(ips.map((ip) => `http://${ip.includes(":") ? `[${ip}]` : ip}:${options.port}`))
+  return yield* Effect.tryPromise(async (signal) => {
+    while (!signal.aborted) {
+      const connection = await listener.accept()
+      if (signal.aborted) connection.destroy()
+      else forwardConnection(connection, target, sockets)
+    }
+  })
+})
+
+// Relay bytes untouched so HTTP upgrades, streaming responses and Basic authentication all use the regular server.
+export function forwardConnection(peer: Duplex, target: Target, sockets: Set<Duplex>) {
+  const local = createConnection({ ...target, allowHalfOpen: true })
+  const abort = () => {
+    peer.destroy()
+    local.destroy()
+  }
+  for (const socket of [peer, local]) {
+    sockets.add(socket)
+    socket.once("error", abort)
+    socket.once("close", () => {
+      sockets.delete(socket)
+      if (!socket.readableEnded || !socket.writableFinished) abort()
+    })
+  }
+  peer.pipe(local).pipe(peer)
+}

@@ -643,6 +643,20 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
           Flag.withDescription("Additional allowed CORS origin (repeat for multiple origins)"),
           Flag.atLeast(0),
         ),
+        tailscale: Flag.Boolean("tailscale").pipe(
+          Flag.withDescription("Join a tailnet as a machine and serve the API on it"),
+          Flag.withDefault(false),
+        ),
+        tailscaleHostname: Flag.String("tailscale-hostname").pipe(
+          Flag.withSchema(Schema.String.check(Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/))),
+          Flag.withDescription("Tailnet machine name, a lowercase DNS label (default: opencode)"),
+          Flag.optional,
+        ),
+        tailscalePort: Flag.Int("tailscale-port").pipe(
+          Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
+          Flag.withDescription("TCP port on the tailnet machine (default: 4096)"),
+          Flag.optional,
+        ),
         service: Flag.Boolean("service").pipe(Flag.withDefault(false)),
         stdio: Flag.Boolean("stdio").pipe(Flag.withDefault(false)),
       },
