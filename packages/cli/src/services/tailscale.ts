@@ -1,8 +1,12 @@
 import { Flock } from "@opencode/util/flock"
+import { Global } from "@opencode/util/global"
+import { install } from "@opencode/util/private-executable"
 import { Effect, FileSystem, Redacted } from "effect"
+import { readFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import path from "node:path"
 import type { Duplex } from "node:stream"
+import bundled, { type TailnetAssets } from "./tailscale-assets"
 
 export interface TailnetOptions {
   readonly hostname: string
@@ -19,6 +23,11 @@ export const serveTailnet = Effect.fnUntraced(function* (
   target: Target,
   onListen: (urls: string[]) => void,
 ) {
+  const assets = bundled
+  if (assets) {
+    const global = yield* Global.Service
+    yield* Effect.tryPromise(() => prepareTailnetLibraries(assets, global.bin, process.env))
+  }
   const { TailscaleNode } = yield* Effect.tryPromise(() => import("tailscale-js"))
   const fs = yield* FileSystem.FileSystem
   const dir = path.join(state, "tailscale", options.hostname)
@@ -64,6 +73,21 @@ export const serveTailnet = Effect.fnUntraced(function* (
     }
   })
 })
+
+export async function prepareTailnetLibraries(assets: TailnetAssets, bin: string, env: NodeJS.ProcessEnv) {
+  const unpack = (asset: TailnetAssets["addon"], name: string) =>
+    install({
+      root: path.join(bin, "tailscale"),
+      name,
+      version: "native",
+      sha256: asset.sha256,
+      read: () => readFile(asset.path),
+      replaceInvalid: true,
+    })
+  env.TAILSCALE_JS_ADDON_PATH ??= await unpack(assets.addon, "tailscale.node")
+  if (!env.LIBTAILSCALE_SO_PATH && !env.LIBTAILSCALE_PATH)
+    env.LIBTAILSCALE_SO_PATH = await unpack(assets.library, "libtailscale.so")
+}
 
 // Relay bytes untouched so HTTP upgrades, streaming responses and Basic authentication all use the regular server.
 export function forwardConnection(peer: Duplex, target: Target, sockets: Set<Duplex>) {

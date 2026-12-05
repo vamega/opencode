@@ -3,11 +3,31 @@ import { expect, test } from "bun:test"
 import { Effect, Exit } from "effect"
 import { Command } from "effect/cli"
 import { once } from "node:events"
+import { createHash } from "node:crypto"
+import { readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
 import { createConnection, createServer, type Server } from "node:net"
 import type { Duplex } from "node:stream"
 import { Commands } from "../src/commands/commands"
 import serve from "../src/commands/handlers/serve"
-import { forwardConnection } from "../src/services/tailscale"
+import { forwardConnection, prepareTailnetLibraries } from "../src/services/tailscale"
+import { tmpdir } from "./fixture/tmpdir"
+
+test("embedded tailnet assets repair their cached copy and honor an external addon", async () => {
+  await using dir = await tmpdir()
+  const library = { path: path.join(dir.path, "source"), sha256: createHash("sha256").update("library").digest("hex") }
+  await writeFile(library.path, "library")
+  const assets = { addon: { path: path.join(dir.path, "unused"), sha256: "" }, library }
+  const env: NodeJS.ProcessEnv = { TAILSCALE_JS_ADDON_PATH: "/system/tailscale.node" }
+  await prepareTailnetLibraries(assets, dir.path, env)
+  const cached = env.LIBTAILSCALE_SO_PATH!
+  expect(await readFile(cached, "utf8")).toBe("library")
+  await writeFile(cached, "corrupt")
+  delete env.LIBTAILSCALE_SO_PATH
+  await prepareTailnetLibraries(assets, dir.path, env)
+  expect(env).toEqual({ TAILSCALE_JS_ADDON_PATH: "/system/tailscale.node", LIBTAILSCALE_SO_PATH: cached })
+  expect(await readFile(cached, "utf8")).toBe("library")
+})
 
 test.each([
   { args: ["--tailscale-hostname", "opencode"] },

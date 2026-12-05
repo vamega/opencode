@@ -72,6 +72,35 @@ const targets =
       : allTargets
 if (!targets.length) throw new Error(`Unknown build target: ${requestedTarget}`)
 
+const tailnetPlugins: BunPlugin[] = []
+if (process.argv.includes("--embed-tailscale")) {
+  if (
+    process.platform !== "linux" ||
+    targets.length !== 1 ||
+    targets[0].os !== process.platform ||
+    targets[0].arch !== process.arch ||
+    targets[0].abi !== undefined
+  )
+    throw new Error("--embed-tailscale requires a native Linux glibc target")
+  const addon = process.env.TAILSCALE_JS_ADDON_PATH
+  const library = process.env.LIBTAILSCALE_SO_PATH || process.env.LIBTAILSCALE_PATH
+  if (!addon || !library)
+    throw new Error("--embed-tailscale requires TAILSCALE_JS_ADDON_PATH and LIBTAILSCALE_SO_PATH or LIBTAILSCALE_PATH")
+  const hash = async (file: string) =>
+    createHash("sha256")
+      .update(await Bun.file(file).bytes())
+      .digest("hex")
+  const contents = `import addon from ${JSON.stringify(path.resolve(addon))} with { type: "file" }
+import library from ${JSON.stringify(path.resolve(library))} with { type: "file" }
+export default { addon: { path: addon, sha256: "${await hash(addon)}" }, library: { path: library, sha256: "${await hash(library)}" } }`
+  tailnetPlugins.push({
+    name: "opencode-tailscale-assets",
+    setup(build) {
+      build.onLoad({ filter: /services[/\\]tailscale-assets\.ts$/ }, () => ({ loader: "js", contents }))
+    },
+  })
+}
+
 // Bun 1.4.4 skips native packages for the other libc by default, but the musl targets need them.
 if (!skipInstall)
   await $`bun install --os="*" --cpu="*" --libc="*" @opentui/core@${pkg.dependencies["@opentui/core"]} @opencode/pty@${pkg.dependencies["@opencode/pty"]}`
@@ -204,6 +233,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     entrypoints: ["./src/index.ts", "./src/photon-worker.ts", "./src/claude-folder-worker.ts"],
     tsconfig: "./tsconfig.json",
     plugins: [
+      ...tailnetPlugins,
       appAssetsPlugin,
       solidPlugin,
       parcelWatcherPlugin,
