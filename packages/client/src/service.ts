@@ -1,7 +1,15 @@
+/** Identity of one registered process, read from its registration and checked against its health response. */
+export type ServiceInstance = {
+  readonly pid: number
+  readonly id?: string
+}
+
 /** Connection details for a local OpenCode service. */
 export type Endpoint = {
   /** Base URL of the service. */
   readonly url: string
+  /** The instance verified during discovery or startup. Manually constructed endpoints can omit this. */
+  readonly instance?: ServiceInstance
   /** Authentication required by the service, when configured. */
   readonly auth?: {
     /** HTTP authentication scheme. */
@@ -38,6 +46,8 @@ export type EnsureOptions = DiscoverOptions & {
 export type StopOptions = {
   /** Absolute registration file path. Defaults to the XDG state directory. */
   readonly file?: string
+  /** Stop only this instance. A replacement occupying the same registration is left running. */
+  readonly instance?: ServiceInstance
   /** How to handle persistent terminals before stopping the service. */
   readonly pty?: "clear" | "handoff"
 }

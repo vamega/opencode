@@ -1,6 +1,6 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { DiscoverOptions, Endpoint, Info } from "./service.js"
+import type { DiscoverOptions, Endpoint, Info, ServiceInstance } from "./service.js"
 import { defaultEnsureTiming } from "./service-timing.js"
 import { matchesVersion } from "./service-version.js"
 
@@ -49,6 +49,11 @@ export function same(left: Info, right: Info) {
   return left.id === right.id && left.version === right.version && left.url === right.url && left.pid === right.pid
 }
 
+/** Whether an adopted local process still owns this registration. */
+export function ownsRegistration(instance: ServiceInstance, info: Info | undefined) {
+  return info?.pid === instance.pid && info.id === instance.id
+}
+
 /** Ask a registered owner for its health and classify the answer. */
 export async function probeResult(info: Info, timeout = defaultEnsureTiming.requestTimeout) {
   const endpoint = {
@@ -84,7 +89,7 @@ export async function probeResult(info: Info, timeout = defaultEnsureTiming.requ
   return {
     service: {
       info,
-      endpoint,
+      endpoint: { ...endpoint, instance: { id: info.id, pid: info.pid } },
       version: serverInfo.version,
       state: response.ok ? "ready" : response.status === 500 ? "failed" : "waiting",
       compatible: true,

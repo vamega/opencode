@@ -24,6 +24,25 @@ test("discovers a registered service", async () => {
   expect(await Service.discover({ file: registration, version: "other" })).toBeUndefined()
 })
 
+test("stopping an adopted instance leaves a replacement registration and its terminals alone", async () => {
+  await using fixture = await serviceFixture()
+  const child = fixture.spawn("graceful")
+  await fixture.waitForFile()
+  const file = fixture.registration
+  const registration = await Bun.file(file).json()
+  const id = crypto.randomUUID()
+  await Bun.write(file, JSON.stringify({ ...registration, id }))
+  const instance = (await Service.discover({ file }))?.instance
+  if (!instance) throw new Error("missing adopted service")
+  expect(instance).toEqual({ id, pid: child.pid })
+  const replacement = { ...registration, id: crypto.randomUUID() }
+  await Bun.write(file, JSON.stringify(replacement))
+  await Bun.write(file + ".pty-handoff", "pending replacement")
+  await Service.stop({ file, instance })
+  expect(await Bun.file(file + ".pty-handoff").text()).toBe("pending replacement")
+  expect((await Service.discover({ file }))?.instance).toEqual({ id: replacement.id, pid: child.pid })
+})
+
 test("discovers a compatible registered service", async () => {
   await using fixture = await serviceFixture()
   const registration = fixture.registration
