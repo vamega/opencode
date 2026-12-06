@@ -397,7 +397,13 @@ Join a tailnet and listen on port 4096 as a separate Tailscale machine.
 $ opencode serve --tailscale --tailscale-hostname dev-opencode
 ```
 
-See [Tailscale](/cli/web#tailscale) for enrollment and client connection instructions.
+For a temporary machine that gets a fresh identity each time the command starts, add `--tailscale-ephemeral`.
+
+```bash
+$ opencode serve --tailscale --tailscale-ephemeral
+```
+
+See [Foreground Tailscale](/cli/web#foreground-tailscale) for enrollment and client connection instructions.
 
 View all subcommands and flags.
 
@@ -425,6 +431,8 @@ Pair privately over Tailscale. The background service keeps its machine identity
 ```bash
 $ opencode pair --tailscale --tailscale-hostname devbox
 ```
+
+For local TUI and Desktop setup, see [Tailscale](/cli/web#tailscale).
 
 Pair from anywhere through an OpenTunnel remote address. This exposes the
 server to the internet, so the first time it enables remote access it explains

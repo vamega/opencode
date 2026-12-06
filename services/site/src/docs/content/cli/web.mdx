@@ -51,6 +51,31 @@ http://127.0.0.1:49374
 
 You can change this config with the `opencode service` command.
 
+### Tailscale
+
+Run this command on the host to pair a device over your tailnet. The OpenCode background service joins as its own Tailscale machine and listens on TCP port 4096 by default.
+
+```bash
+$ opencode pair --tailscale --tailscale-hostname dev-opencode
+```
+
+1. On first enrollment, open the Tailscale sign-in link in a browser. If your tailnet requires device approval, ask an administrator to approve the new machine.
+2. Once the listener is online, OpenCode shows a one-time pairing link and QR code. Open the link in a browser on a device connected to the tailnet, or scan the code with the OpenCode app. Your tailnet policy must allow that device to reach the listener.
+
+The local TUI and Desktop can also set up the same service.
+
+- In the local TUI, run `/pair`, choose **Tailscale** and select **Enable Tailscale**. For an online machine, choose **Show pairing link and QR**.
+- In Desktop on Linux or macOS, open **Settings → Pairing** and select **Connect** in the **Tailscale** row. Once connected, select **Pair device** in that row.
+
+Closing a client leaves the listener running. When the service restarts, it restores its saved identity and enabled state. Enrollment controls are available only to the service's local operating-system user. A paired browser or remote TUI can use the server with its ordinary OpenCode credentials.
+
+```bash
+$ opencode service tailscale status
+$ opencode service tailscale disable
+```
+
+Disabling closes the tailnet listener and keeps the local server and machine identity available. To bring the same machine online again, run `opencode service tailscale enable`. For unattended first enrollment, supply `TS_AUTHKEY` to the enable command. If the key belongs to a custom coordination server, set `OPENCODE_TAILSCALE_CONTROL_URL` in the same environment.
+
 ### Remote access
 
 To connect from anywhere, pair through an [OpenTunnel](https://github.com/anomalyco/opentunnel)
@@ -148,7 +173,7 @@ $ curl -u opencode:a-long-secret http://127.0.0.1:4096/api/info
 `opencode service set password` only applies to the managed background service. `opencode serve` reads
 `OPENCODE_PASSWORD` and otherwise generates a new password on every start.
 
-### Tailscale
+### Foreground Tailscale
 
 Start a foreground server with its own Tailscale machine identity. This uses an embedded userspace node and works on a host without a system Tailscale daemon.
 
@@ -156,15 +181,23 @@ Start a foreground server with its own Tailscale machine identity. This uses an 
 $ opencode serve --tailscale --tailscale-hostname dev-opencode
 ```
 
-On first use, open the enrollment URL printed in the terminal and sign in to the tailnet. For unattended enrollment, supply a Tailscale auth key in the `TS_AUTHKEY` environment variable. Use `OPENCODE_TAILSCALE_CONTROL_URL` when enrolling with a custom coordination server. OpenCode saves the machine identity under `tailscale/<hostname>` in its state directory and reuses it on restart. Choose a distinct hostname for each independent instance. The default is `opencode`.
+On first use, open the sign-in link printed in the terminal. For unattended enrollment, supply a Tailscale auth key in the `TS_AUTHKEY` environment variable. Set `OPENCODE_TAILSCALE_CONTROL_URL` for a custom coordination server.
 
-The terminal prints the assigned tailnet URL and, unless you set `OPENCODE_PASSWORD`, the generated server password. From another machine on the same tailnet, set `OPENCODE_PASSWORD` to that password and connect to the printed URL. For example, with MagicDNS enabled:
+The foreground server saves its identity under `tailscale/<hostname>` in its state directory. Reuse that state and hostname on restart. The default hostname is `opencode`. Choose a distinct hostname for each independent server.
+
+The terminal prints the assigned tailnet URL and, unless you set `OPENCODE_PASSWORD`, a generated server password. On another machine in the same tailnet, set `OPENCODE_PASSWORD` to that password and connect to the printed URL. With MagicDNS enabled you can also connect by machine name.
 
 ```bash
 $ opencode --server http://dev-opencode:4096
 ```
 
-Tailnet grants or ACLs must permit TCP connections to the machine on the chosen port. OpenCode still authenticates requests with its server password. `--tailscale-port` changes the tailnet port (default `4096`). The usual `--hostname` and `--port` options configure the host listener, which defaults to loopback. Stop the foreground server with Ctrl+C to take its tailnet listener offline.
+`--tailscale-port` changes the tailnet port. The usual `--hostname` and `--port` options configure the host listener, which defaults to loopback. Ctrl+C takes the foreground listener offline.
+
+For a short-lived process, pass `--tailscale-ephemeral`. Each run enrolls with a fresh machine identity and uses temporary local state.
+
+```bash
+$ opencode serve --tailscale --tailscale-ephemeral --tailscale-hostname ci-runner
+```
 
 ### Docker
 
