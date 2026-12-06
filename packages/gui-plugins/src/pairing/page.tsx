@@ -24,6 +24,7 @@ import {
 } from "./machine"
 import { parseAddress, remoteAddress } from "./remote"
 import { TailnetRow } from "./tailnet-row"
+import { issueTailnetCode } from "./tailnet-code"
 
 type Client = IpcClient<typeof Pairing.spec>
 
@@ -197,7 +198,15 @@ export default function PairingPage(props: {
 
     if (!server) return failed()
 
-    void server.client.server.pair({ signal: start(attempt, effect.timeoutMs, failed) }).then(
+    const address = untrack(pairingState).tailnetAddress
+    const owner = main()
+
+    if (address && !owner) return failed()
+    const signal = start(attempt, effect.timeoutMs, failed)
+    const issue = () => server.client.server.pair({ signal })
+    const code = address && owner ? issueTailnetCode(address, () => owner.value.tailnet("status", { signal }), issue) : issue()
+
+    void code.then(
       (pairing) =>
         dispatch({
           type: "code.loaded",

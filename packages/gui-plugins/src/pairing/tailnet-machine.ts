@@ -1,10 +1,10 @@
 import type { Tailnet } from "@opencode/schema/tailnet"
 
-type Action = Tailnet.Command["action"] | "pair"
+type Action = Tailnet.Command["action"]
 
 type State =
   | { phase: "request"; attempt: number; action: Action; previous?: Tailnet.Status }
-  | { phase: "ready"; attempt: number; snapshot: Tailnet.Status; pair: boolean }
+  | { phase: "ready"; attempt: number; snapshot: Tailnet.Status }
   | { phase: "failed"; attempt: number }
   | { phase: "disposed" }
 
@@ -46,7 +46,7 @@ export function transitionTailnet(state: State, event: Event): State {
 
   if (event.type === "failure") return { phase: "failed", attempt: state.attempt }
 
-  return { phase: "ready", attempt: state.attempt, snapshot: event.snapshot, pair: state.action === "pair" }
+  return { phase: "ready", attempt: state.attempt, snapshot: event.snapshot }
 }
 
 export function viewTailnet(state: State) {

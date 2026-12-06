@@ -16,6 +16,7 @@ export const pairingResponses = [
   "Screen read fails",
   "Screen change fails",
   "Tunnel connects slowly",
+  "Tailnet disconnects after pairing",
   "Code arrives slowly",
   "Code request fails",
   "Code refresh fails",
@@ -82,6 +83,9 @@ export function pairingRemote(input: {
   const client: IpcClient<typeof Pairing.spec> = {
     tailnet: async (action) => {
       if (action !== "status") state.tailnet = action === "enable"
+      if (action === "status" && input.response === "Tailnet disconnects after pairing" && state.issued > 0)
+        state.tailnet = false
+
       const settings = { hostname: "opencode", port: 4096 }
 
       return state.tailnet

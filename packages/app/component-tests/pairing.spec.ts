@@ -1,7 +1,7 @@
 import { expect, test } from "../../lab/playwright/test"
 
 test("Desktop pairs through its private Tailscale listener while remote access is off", async ({ mount, page }) => {
-  const component = await mount("plugins-pairing--first-pairing")
+  const component = await mount("plugins-pairing--first-pairing", { args: { response: "Tailnet disconnects after pairing" } })
   const row = component.locator('[data-action="settings-tailscale"]')
   const remote = component.getByRole("switch", { name: "Remote access", exact: true })
 
@@ -11,6 +11,9 @@ test("Desktop pairs through its private Tailscale listener while remote access i
   const dialog = page.getByRole("dialog")
   await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Edit" })).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Refresh" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Could not update pairing details. Try again.")
+  await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(remote).not.toBeChecked()
   await row.getByRole("button", { name: "Disconnect" }).click()

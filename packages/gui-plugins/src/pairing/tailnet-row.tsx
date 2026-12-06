@@ -20,7 +20,7 @@ export function TailnetRow(props: { client: IpcClient<typeof Pairing.spec>; onPa
       onCleanup(() => controller.abort())
       const signal = AbortSignal.any([ctx.signal, controller.signal, AbortSignal.timeout(25_000)])
 
-      void props.client.tailnet(current.action === "pair" ? "status" : current.action, { signal }).then(
+      void props.client.tailnet(current.action, { signal }).then(
         (snapshot) => dispatch({ type: "result", attempt: current.attempt, snapshot }),
         () => dispatch({ type: "failure", attempt: current.attempt }),
       )
@@ -28,12 +28,7 @@ export function TailnetRow(props: { client: IpcClient<typeof Pairing.spec>; onPa
       return
     }
 
-    // Re-read the private listener when issuing a code: another client may have disconnected or renamed the node.
-    const currentView = viewTailnet(current)
-
-    if (current.phase === "ready" && current.pair && currentView.pairURL) props.onPair(currentView.pairURL)
-
-    if (!currentView.poll) return
+    if (!viewTailnet(current).poll) return
     const timer = setTimeout(() => dispatch({ type: "request", action: "status" }), 3_000)
 
     onCleanup(() => clearTimeout(timer))
@@ -63,9 +58,11 @@ export function TailnetRow(props: { client: IpcClient<typeof Pairing.spec>; onPa
           {(url) => <ui.Button disabled={view().busy} onClick={() => ctx.system.openExternal(url())}>{ctx.t("tailnet.login")}</ui.Button>}
         </Show>
         <Show when={view().pairURL}>
-          <ui.Button disabled={view().busy} onClick={() => dispatch({ type: "request", action: "pair" })}>
-            {ctx.t("pair.open")}
-          </ui.Button>
+          {(url) => (
+            <ui.Button disabled={view().busy} onClick={() => props.onPair(url())}>
+              {ctx.t("pair.open")}
+            </ui.Button>
+          )}
         </Show>
         <Show when={view().canEnable}>
           <ui.Button disabled={view().busy} onClick={() => dispatch({ type: "request", action: "enable" })}>
