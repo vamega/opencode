@@ -80,6 +80,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       if (findIncumbent !== undefined && (yield* findIncumbent) !== undefined) return
       // Desktop can launch the service directly without injecting its saved environment.
       Object.assign(process.env, ServiceConfig.processEnv(config.env))
+      const enrollment = registrationFile === undefined ? undefined : Env.takeTailscaleEnrollment()
       // Keep a package-manager or curl install replaceable while the service runs; Desktop updates its own copy.
       if (options.mode === "service" && process.platform === "win32" && RetainedImage.installed(global.home))
         yield* RetainedImage.retain(global.cache, "service")
@@ -99,7 +100,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       if (!password) return yield* Effect.fail(new Error("Missing server password"))
       const instanceID = randomUUID()
       const transform = yield* WebUi.handler()
-      const remote = { urls: [] as ReadonlyArray<string> }
+      const remote = { urls: [] as ReadonlyArray<string>, tailnet: [] as ReadonlyArray<string> }
       const launch = start(
         {
           app: {
@@ -157,7 +158,32 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
               onListen: (address, shutdown) =>
                 Effect.gen(function* () {
                   if (!config.password) yield* ServiceConfig.password(password)
+                  const control =
+                    process.platform !== "win32" && NetAddress.isInetAddress(address) && enrollment
+                      ? yield* Effect.gen(function* () {
+                          const { manageTailnet } = yield* Effect.promise(() => import("./services/managed-tailscale"))
+                          const bound = NetAddress.formatIp(address.address)
+                          return yield* manageTailnet({
+                            registration: registrationFile,
+                            target: {
+                              host: bound === "::" ? "::1" : bound === "0.0.0.0" ? "127.0.0.1" : bound,
+                              port: address.port,
+                            },
+                            enrollment,
+                            publish: (urls) => {
+                              remote.tailnet = urls
+                            },
+                          })
+                        }).pipe(
+                          Effect.catch((error) =>
+                            Effect.logWarning("Local Tailscale control is unavailable", error).pipe(
+                              Effect.as(undefined),
+                            ),
+                          ),
+                        )
+                      : undefined
                   return yield* ServiceRegistration.register({
+                    control,
                     address,
                     password,
                     id: instanceID,
@@ -167,7 +193,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
                 }),
             },
         transform,
-        () => remote.urls,
+        () => [...remote.urls, ...remote.tailnet],
       )
       const server = yield* launch.pipe(
         Effect.catch((error) => {
@@ -228,7 +254,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
             port: server.address.port,
           },
           (urls) => {
-            remote.urls = urls
+            remote.tailnet = urls
             for (const url of urls) console.log(`tailscale listening on ${url}`)
           },
         )

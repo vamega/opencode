@@ -1,4 +1,5 @@
 import { Flock } from "@opencode/util/flock"
+import type { Tailnet } from "@opencode/schema/tailnet"
 import { Global } from "@opencode/util/global"
 import { install } from "@opencode/util/private-executable"
 import { Effect, FileSystem, Redacted } from "effect"
@@ -22,6 +23,7 @@ export const serveTailnet = Effect.fnUntraced(function* (
   state: string,
   target: Target,
   onListen: (urls: string[]) => void,
+  managed?: { readonly directory: string; readonly status: (status: Tailnet.Status) => void },
 ) {
   const assets = bundled
   if (assets) {
@@ -30,7 +32,7 @@ export const serveTailnet = Effect.fnUntraced(function* (
   }
   const { TailscaleNode } = yield* Effect.tryPromise(() => import("tailscale-js"))
   const fs = yield* FileSystem.FileSystem
-  const dir = path.join(state, "tailscale", options.hostname)
+  const dir = managed?.directory ?? path.join(state, "tailscale", options.hostname)
   yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 })
   yield* fs.chmod(dir, 0o700)
   // Running two servers with the same persisted identity would put one machine key on the wire twice.
@@ -50,6 +52,26 @@ export const serveTailnet = Effect.fnUntraced(function* (
     ),
     (node) => Effect.promise(() => node.close()),
   )
+  const settings = { hostname: options.hostname, port: options.port }
+  let listening = false
+  if (managed) {
+    const observe = Effect.gen(function* () {
+      const status = yield* Effect.tryPromise(() => node.status())
+      if (status.BackendState === "NeedsMachineAuth") managed.status({ state: "needs-approval", ...settings })
+      else if (status.BackendState === "NeedsLogin" && status.AuthURL && loginURL(status.AuthURL))
+        managed.status({ state: "needs-login", authURL: status.AuthURL, ...settings })
+      else if (status.BackendState === "Running" && listening && status.TailscaleIPs?.length)
+        managed.status({ state: "online", urls: addresses(status.TailscaleIPs, options.port), ...settings })
+      else managed.status({ state: "starting", ...settings })
+    })
+    yield* Effect.forkScoped(
+      observe.pipe(
+        Effect.catch(() => Effect.sync(() => managed.status({ state: "starting", ...settings }))),
+        Effect.andThen(Effect.suspend(() => Effect.sleep(listening ? "5 seconds" : "500 millis"))),
+        Effect.forever,
+      ),
+    )
+  }
   // Register the node finalizer before waiting for login. SIGINT can then cancel a pending enrollment.
   yield* Effect.tryPromise(() => node.up())
   const listener = yield* Effect.acquireRelease(
@@ -64,7 +86,8 @@ export const serveTailnet = Effect.fnUntraced(function* (
       for (const socket of sockets) socket.destroy()
     }),
   )
-  onListen(ips.map((ip) => `http://${ip.includes(":") ? `[${ip}]` : ip}:${options.port}`))
+  listening = true
+  onListen(addresses(ips, options.port))
   return yield* Effect.tryPromise(async (signal) => {
     while (!signal.aborted) {
       const connection = await listener.accept()
@@ -73,6 +96,15 @@ export const serveTailnet = Effect.fnUntraced(function* (
     }
   })
 })
+
+function addresses(ips: readonly string[], port: number) {
+  return ips.map((ip) => `http://${ip.includes(":") ? `[${ip}]` : ip}:${port}`)
+}
+
+function loginURL(value: string) {
+  const url = URL.parse(value)
+  return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+}
 
 export async function prepareTailnetLibraries(assets: TailnetAssets, bin: string, env: NodeJS.ProcessEnv) {
   const unpack = (asset: TailnetAssets["addon"], name: string) =>

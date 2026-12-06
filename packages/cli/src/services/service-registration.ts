@@ -1,18 +1,21 @@
 export * as ServiceRegistration from "./service-registration"
 
-import { Service, type Info } from "@opencode/client/effect/service"
+import { Service } from "@opencode/client/effect/service"
 import path from "node:path"
 import { Effect, FileSystem, Schedule, Schema } from "effect"
 import { HttpServer } from "effect/http"
 import { NetAddress } from "effect/net"
+import { Control } from "./tailscale-control"
 import { OPENCODE_VERSION } from "../version"
 
-const infoJson = Schema.fromJsonString(Service.Info)
+const Info = Schema.Struct({ ...Service.Info.fields, control: Schema.optional(Control) })
+const infoJson = Schema.fromJsonString(Info)
 const encodeInfo = Schema.encodeEffect(infoJson)
 const decodeInfo = Schema.decodeUnknownEffect(infoJson)
 
 export const register = Effect.fnUntraced(function* (options: {
   readonly address: NetAddress.SocketAddress
+  readonly control?: Control
   readonly password: string
   readonly id: string
   readonly file: string
@@ -23,6 +26,7 @@ export const register = Effect.fnUntraced(function* (options: {
   yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
   const info = {
     id: options.id,
+    control: options.control,
     version: OPENCODE_VERSION,
     url: HttpServer.formatAddress(options.address),
     pid: process.pid,
@@ -30,12 +34,14 @@ export const register = Effect.fnUntraced(function* (options: {
   }
   const encoded = yield* encodeInfo(info)
   const current = fs.readFileString(options.file).pipe(Effect.flatMap(decodeInfo))
-  const owns = (found: Info) =>
+  const owns = (found: typeof Info.Type) =>
     found.id === info.id &&
     found.version === info.version &&
     found.url === info.url &&
     found.pid === info.pid &&
-    found.password === info.password
+    found.password === info.password &&
+    found.control?.socket === info.control?.socket &&
+    found.control?.token === info.control?.token
   yield* fs
     .writeFileString(temp, encoded, { mode: 0o600 })
     .pipe(
