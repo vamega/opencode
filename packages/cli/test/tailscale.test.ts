@@ -32,6 +32,7 @@ test("embedded tailnet assets repair their cached copy and honor an external add
 test.each([
   { args: ["--tailscale-hostname", "opencode"] },
   { args: ["--tailscale-port", "1234"] },
+  { args: ["--tailscale-ephemeral"] },
   { args: ["--tailscale", "--service"] },
   { args: ["--tailscale", "--stdio"] },
   { args: ["--tailscale", "--tailscale-port", "0"] },

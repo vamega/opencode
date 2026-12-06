@@ -10,12 +10,16 @@ export default Runtime.handler(
     if (input.service && input.stdio) return yield* Effect.fail(new Error("--service and --stdio cannot be combined"))
     if (input.tailscale && (input.service || input.stdio))
       return yield* Effect.fail(new Error("--tailscale requires a foreground server; omit --service and --stdio"))
-    if (!input.tailscale && (Option.isSome(input.tailscaleHostname) || Option.isSome(input.tailscalePort)))
-      return yield* Effect.fail(new Error("--tailscale-hostname and --tailscale-port require --tailscale"))
+    if (
+      !input.tailscale &&
+      (input.tailscaleEphemeral || Option.isSome(input.tailscaleHostname) || Option.isSome(input.tailscalePort))
+    )
+      return yield* Effect.fail(new Error("Tailscale enrollment options require --tailscale"))
     const tailscale = input.tailscale
       ? {
           hostname: Option.getOrElse(input.tailscaleHostname, () => "opencode"),
           port: Option.getOrElse(input.tailscalePort, () => 4096),
+          ephemeral: input.tailscaleEphemeral,
           ...Env.takeTailscaleEnrollment(),
         }
       : undefined

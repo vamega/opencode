@@ -643,6 +643,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
           Flag.withDescription("Additional allowed CORS origin (repeat for multiple origins)"),
           Flag.atLeast(0),
         ),
+        tailscaleEphemeral: Flag.Boolean("tailscale-ephemeral").pipe(
+          Flag.withDescription("Register a fresh Tailscale machine for this foreground process"),
+          Flag.withDefault(false),
+        ),
         tailscale: Flag.Boolean("tailscale").pipe(
           Flag.withDescription("Join a tailnet as a machine and serve the API on it"),
           Flag.withDefault(false),

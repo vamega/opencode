@@ -12,6 +12,7 @@ import bundled, { type TailnetAssets } from "./tailscale-assets"
 export interface TailnetOptions {
   readonly hostname: string
   readonly port: number
+  readonly ephemeral?: boolean
   readonly authKey?: Redacted.Redacted<string>
   readonly controlURL?: string
 }
@@ -32,20 +33,25 @@ export const serveTailnet = Effect.fnUntraced(function* (
   }
   const { TailscaleNode } = yield* Effect.tryPromise(() => import("tailscale-js"))
   const fs = yield* FileSystem.FileSystem
-  const dir = managed?.directory ?? path.join(state, "tailscale", options.hostname)
-  yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 })
-  yield* fs.chmod(dir, 0o700)
-  // Running two servers with the same persisted identity would put one machine key on the wire twice.
-  yield* Effect.acquireRelease(
-    Effect.tryPromise(() => Flock.acquire(dir, { dir, timeoutMs: 0 })),
-    (lock) => Effect.promise(() => lock.release()),
-  )
+  const dir = options.ephemeral
+    ? yield* fs.makeTempDirectoryScoped({ prefix: "opencode-tailscale-" })
+    : (managed?.directory ?? path.join(state, "tailscale", options.hostname))
+  if (!options.ephemeral) {
+    yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 })
+    yield* fs.chmod(dir, 0o700)
+    // Running two servers with the same persisted identity would put one machine key on the wire twice.
+    yield* Effect.acquireRelease(
+      Effect.tryPromise(() => Flock.acquire(dir, { dir, timeoutMs: 0 })),
+      (lock) => Effect.promise(() => lock.release()),
+    )
+  }
   const node = yield* Effect.acquireRelease(
     Effect.try(
       () =>
         new TailscaleNode({
           hostname: options.hostname,
           dir,
+          ephemeral: options.ephemeral,
           authKey: options.authKey === undefined ? undefined : Redacted.value(options.authKey),
           controlURL: options.controlURL,
         }),
