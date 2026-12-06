@@ -420,6 +420,12 @@ Use an external URL in the links.
 $ opencode pair --url https://dev.example.com
 ```
 
+Pair privately over Tailscale. The background service keeps its machine identity and listener after the terminal closes. On first enrollment, open the Tailscale sign-in link. OpenCode prints its own one-time pairing links when the private listener is ready.
+
+```bash
+$ opencode pair --tailscale --tailscale-hostname devbox
+```
+
 Pair from anywhere through an OpenTunnel remote address. This exposes the
 server to the internet, so the first time it enables remote access it explains
 this and asks you to accept. See [Remote access](/cli/web#remote-access).
@@ -458,6 +464,14 @@ Show its status.
 
 ```bash
 $ opencode service status
+```
+
+Manage the service's tailnet listener from the host. Each command reports its current state immediately. Add `--json` for machine-readable output. Disabling the listener preserves its identity and keeps local sessions available.
+
+```bash
+$ opencode service tailscale enable --hostname devbox --port 4096
+$ opencode service tailscale status --json
+$ opencode service tailscale disable
 ```
 
 Stop it.

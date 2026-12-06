@@ -101,6 +101,7 @@ const Handlers = Runtime.handlers(Commands, {
     import: () => import("./commands/handlers/session/import"),
   },
   service: {
+    tailscale: () => import("./commands/handlers/service/tailscale"),
     start: () => import("./commands/handlers/service/start"),
     restart: () => import("./commands/handlers/service/restart"),
     status: () => import("./commands/handlers/service/status"),

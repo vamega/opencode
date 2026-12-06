@@ -9,10 +9,16 @@ import { Runtime } from "../../framework/runtime"
 import { RemoteTunnel } from "../../services/remote-tunnel"
 import { ServiceConfig } from "../../services/service-config"
 import { isLoopback, serverURLs } from "../../services/service-urls"
+import { requestTailnet } from "../../services/tailscale-control"
+import { describeTailnet } from "../tailnet"
 
 export default Runtime.handler(
   Commands.commands.pair,
   Effect.fn("cli.pair")(function* (input: Runtime.Input<typeof Commands.commands.pair>) {
+    if (input.tailscale && (input.remote || Option.isSome(input.url)))
+      return yield* Effect.fail(new Error("--tailscale cannot be combined with --remote or --url"))
+    if (!input.tailscale && (Option.isSome(input.tailscaleHostname) || Option.isSome(input.tailscalePort)))
+      return yield* Effect.fail(new Error("--tailscale-hostname and --tailscale-port require --tailscale"))
     const config = yield* ServiceConfig.read()
     if (config.disabled === true)
       return yield* Effect.fail(
@@ -54,7 +60,7 @@ export default Runtime.handler(
       ].join(EOL) + EOL,
     )
 
-    if (input.remote || Option.isSome(input.url)) return
+    if (input.tailscale || input.remote || Option.isSome(input.url)) return
     const url = new URL(endpoint.url)
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return
     process.stderr.write(
@@ -120,6 +126,27 @@ const pairingURLs = Effect.fnUntraced(function* (
   client: ReturnType<typeof OpenCode.make>,
   input: Runtime.Input<typeof Commands.commands.pair>,
 ) {
+  if (input.tailscale) {
+    const { pid } = yield* Effect.tryPromise(() => client.server.info())
+    let status = yield* requestTailnet(
+      {
+        action: "enable",
+        hostname: Option.getOrUndefined(input.tailscaleHostname),
+        port: Option.getOrUndefined(input.tailscalePort),
+      },
+      pid,
+    )
+    let previous = ""
+    while (status.state !== "online") {
+      const message = describeTailnet(status)
+      if (status.state === "error" || status.state === "disabled") return yield* Effect.fail(new Error(message))
+      if (message !== previous) process.stderr.write(message + EOL)
+      previous = message
+      yield* Effect.sleep("1 second")
+      status = yield* requestTailnet({ action: "status" }, pid)
+    }
+    return status.urls
+  }
   if (input.remote) return [yield* remoteURL(client)]
   return yield* serverURLs(client, input.url)
 })

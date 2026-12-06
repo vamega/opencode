@@ -1,5 +1,6 @@
 import { Argument, Flag, GlobalFlag } from "effect/cli"
 import { Schema } from "effect"
+import { Tailnet } from "@opencode/schema/tailnet"
 import { CliFlag } from "../framework/flag"
 import { Spec } from "../framework/spec"
 import { parseServerURL } from "../services/service-urls"
@@ -42,6 +43,19 @@ const serverURLFlag = (description: string) =>
       parseServerURL,
       () => "Expected an HTTP(S) server URL without credentials, query parameters, or a fragment",
     ),
+    Flag.optional,
+  )
+
+const tailnetHostname = (flag: string) =>
+  Flag.String(flag).pipe(
+    Flag.withSchema(Tailnet.Hostname),
+    Flag.withDescription("Tailnet machine name, a lowercase DNS label (default: opencode)"),
+    Flag.optional,
+  )
+const tailnetPort = (flag: string) =>
+  Flag.Int(flag).pipe(
+    Flag.withSchema(Tailnet.Port),
+    Flag.withDescription("TCP port on the tailnet machine (default: 4096)"),
     Flag.optional,
   )
 
@@ -525,6 +539,18 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
         Spec.make("restart", { description: "Restart the background server" }),
         Spec.make("status", { description: "Show background server status" }),
         Spec.make("stop", { description: "Stop the background server" }),
+        Spec.make("tailscale", {
+          description: "Manage the background server's private tailnet listener",
+          params: {
+            action: Argument.Literals("action", ["enable", "status", "disable"]),
+            hostname: tailnetHostname("hostname"),
+            port: tailnetPort("port"),
+            json: Flag.Boolean("json").pipe(
+              Flag.withDescription("Print the current enrollment state as JSON"),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
         Spec.make("get", {
           description: "Get service configuration",
           params: {
@@ -615,6 +641,12 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       description: "Print one-time links to connect a browser or app",
       params: {
         url: serverURLFlag("Use an external HTTP(S) server URL in pairing links"),
+        tailscale: Flag.Boolean("tailscale").pipe(
+          Flag.withDescription("Pair through the managed service's private tailnet listener"),
+          Flag.withDefault(false),
+        ),
+        tailscaleHostname: tailnetHostname("tailscale-hostname"),
+        tailscalePort: tailnetPort("tailscale-port"),
         remote: Flag.Boolean("remote").pipe(
           Flag.withDescription(
             "Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)",
@@ -651,16 +683,8 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
           Flag.withDescription("Join a tailnet as a machine and serve the API on it"),
           Flag.withDefault(false),
         ),
-        tailscaleHostname: Flag.String("tailscale-hostname").pipe(
-          Flag.withSchema(Schema.String.check(Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/))),
-          Flag.withDescription("Tailnet machine name, a lowercase DNS label (default: opencode)"),
-          Flag.optional,
-        ),
-        tailscalePort: Flag.Int("tailscale-port").pipe(
-          Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
-          Flag.withDescription("TCP port on the tailnet machine (default: 4096)"),
-          Flag.optional,
-        ),
+        tailscaleHostname: tailnetHostname("tailscale-hostname"),
+        tailscalePort: tailnetPort("tailscale-port"),
         service: Flag.Boolean("service").pipe(Flag.withDefault(false)),
         stdio: Flag.Boolean("stdio").pipe(Flag.withDefault(false)),
       },
