@@ -57,6 +57,7 @@ import {
   onNativeTranslations,
 } from "../native/translations"
 import { SidecarCredentials } from "../service/sidecar-credentials"
+import { requestDesktopTailnet } from "../service/tailnet"
 import type { Database } from "../storage/database"
 import type { StateStore } from "../storage/state"
 import { getLastFocusedWindow, getMainWindows, getRendererWindows, onMainWindow, onRendererWindow } from "../windows"
@@ -819,6 +820,11 @@ export function createHost(input: {
     // Every plugin's context has the members only built-ins use, which `builtinMainContext` reads.
     const context: BuiltinMainContext = {
       id,
+      tailnet: (action, request) => {
+        if (!builtin) throw new Error("Tailnet control requires a built-in Desktop plugin")
+
+        return requestDesktopTailnet(input.cli.command, SidecarCredentials.get()?.registration, action, request)
+      },
       options: loaded.options ?? {},
       get client() {
         return loaded.client?.() ?? unavailableClient()

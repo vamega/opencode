@@ -1,8 +1,12 @@
 export * as SidecarCredentials from "./sidecar-credentials"
 
 import type { ServerReadyData } from "../../shared/ipc-contract"
+import type { ServiceInstance } from "@opencode/client/service"
 
-export type Data = ServerReadyData & { password: string | null }
+/** The private registration actually adopted; unknown control support means the registration could not be verified. */
+export type Registration = { file: string; instance: ServiceInstance; hasControl?: boolean }
+
+export type Data = ServerReadyData & { password: string | null; registration?: Registration }
 
 // The renderer talks to the sidecar without an Authorization header; the main process adds it from
 // here so GET requests stay CORS-simple and skip the preflight round trip. Both the initial connection

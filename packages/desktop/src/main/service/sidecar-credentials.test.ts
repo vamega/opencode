@@ -17,6 +17,8 @@ describe("sidecar authorization", () => {
   })
 
   test("hands the renderer the origin only", () => {
-    expect(ready(sidecar)).toEqual({ url: sidecar.url })
+    expect(ready({ ...sidecar, registration: { file: "/private/service.json", instance: { id: "local", pid: 42 } } })).toEqual({
+      url: sidecar.url,
+    })
   })
 })

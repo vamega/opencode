@@ -18,7 +18,12 @@ import { takeSidecarProbe } from "./sidecar-probe"
 
 export * as BackgroundService from "./background-service"
 
-const RegisteredService = Schema.Struct({ version: Schema.optional(Schema.String) })
+const RegisteredService = Schema.Struct({
+  version: Schema.optional(Schema.String),
+  pid: Schema.Int,
+  id: Schema.optional(Schema.String),
+  control: Schema.optional(Schema.Struct({ socket: Schema.String })),
+})
 
 export interface Interface {
   readonly connection: Effect.Effect<SidecarCredentials.Data>
@@ -170,13 +175,21 @@ const adopt = Effect.fn("BackgroundService.adopt")(function* (
 
   if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1"
 
-  const runningVersion = yield* fs.readFileString(setup.file ?? setup.client.fallback()).pipe(
-    Effect.map(
-      (text) =>
-        Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(RegisteredService))(text))?.version,
-    ),
+  const file = setup.file ?? setup.client.fallback()
+
+  const record = yield* fs.readFileString(file).pipe(
+    Effect.map((text) => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(RegisteredService))(text))),
     Effect.orElseSucceed(() => undefined),
   )
+
+  const runningVersion = record?.version
+  const instance = service.instance
+
+  const registration = instance && {
+    file,
+    instance,
+    hasControl: record && record.pid === instance.pid && record.id === instance.id ? !!record.control : undefined,
+  }
 
   yield* Effect.logInfo("v2 CLI background service ready", {
     version: setup.version,
@@ -186,7 +199,7 @@ const adopt = Effect.fn("BackgroundService.adopt")(function* (
   })
 
   return {
-    credentials: { url: url.origin, password: service.auth.password } satisfies SidecarCredentials.Data,
+    credentials: { url: url.origin, password: service.auth.password, registration } satisfies SidecarCredentials.Data,
     runningVersion,
   }
 })

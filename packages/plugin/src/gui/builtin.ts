@@ -2,6 +2,7 @@
 // out of `dist`, and `script/pack.ts` exports it as `null`. Public SDK modules never import it.
 
 import type { Schema } from "effect"
+import type { Tailnet } from "@opencode/schema/tailnet"
 import type { Context } from "./context.js"
 import { Registry, type Catalog, type Cleanup, type Contract, type Messages, type Persisted, type StoreDeclaration, type StoreFrom } from "./core.js"
 import type { Desktop, Layout, Locale, OpenOptions, SessionRef, StorageScope, StoreOptions } from "./host-apis.js"
@@ -520,6 +521,16 @@ export interface BuiltinMainContext extends MainContext {
   readonly storage: BuiltinMainStorage
   /** Restarts the app, keeping this plugin through a handoff. */
   readonly lifecycle: Lifecycle
+  /**
+   * Read or change tailnet access on the service this Desktop instance adopted. A replaced service rejects the request.
+   * @param action - Read enrollment status, enable the private listener, or disconnect it and retain its identity.
+   * @param signal - Cancels this request; a change already accepted by the service continues.
+   * @example
+   * ```ts
+   * const status = await builtinMainContext(ctx).tailnet("status", ctx.signal)
+   * ```
+   */
+  tailnet(action: Tailnet.Command["action"], signal: AbortSignal): Promise<Tailnet.Status>
 }
 
 /**
