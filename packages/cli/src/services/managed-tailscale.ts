@@ -3,7 +3,7 @@ import { Global } from "@opencode/util/global"
 import { Cause, Effect, Fiber, FileSystem, Redacted, Schema, Semaphore } from "effect"
 import path from "node:path"
 import { Env } from "../env"
-import { serveTailnet } from "./tailscale"
+import { serveTailnet, TailnetLibraryError } from "./tailscale"
 import { listenTailnetControl, TailnetControlError, type Enrollment } from "./tailscale-control"
 
 // Pass a specific URL even for the public service so tsnet cannot pick up a different TS_CONTROL_URL.
@@ -54,11 +54,14 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           if (Cause.hasInterruptsOnly(cause)) return
+          const error = Cause.squash(cause)
           update({
             state: "error",
             ...settings,
             message:
-              "Tailscale could not start or its listener stopped. Check the native library and tailnet connection, then enable it again.",
+              error instanceof TailnetLibraryError
+                ? error.message
+                : "Tailscale could not start or its listener stopped. Check the tailnet connection, then enable it again.",
           })
         }),
       ),

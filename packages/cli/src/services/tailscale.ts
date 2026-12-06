@@ -17,6 +17,15 @@ export interface TailnetOptions {
   readonly controlURL?: string
 }
 
+export class TailnetLibraryError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "OpenCode could not initialize its Tailscale libraries. Install the matching tailscale-js addon and libtailscale for this build, then enable Tailscale again.",
+      { cause },
+    )
+  }
+}
+
 type Target = { readonly host: string; readonly port: number }
 
 export const serveTailnet = Effect.fnUntraced(function* (
@@ -26,12 +35,16 @@ export const serveTailnet = Effect.fnUntraced(function* (
   onListen: (urls: string[]) => void,
   managed?: { readonly directory: string; readonly status: (status: Tailnet.Status) => void },
 ) {
+  const nativeError = (cause: unknown) => (managed ? new TailnetLibraryError(cause) : cause)
   const assets = bundled
   if (assets) {
     const global = yield* Global.Service
-    yield* Effect.tryPromise(() => prepareTailnetLibraries(assets, global.bin, process.env))
+    yield* Effect.tryPromise({
+      try: () => prepareTailnetLibraries(assets, global.bin, process.env),
+      catch: nativeError,
+    })
   }
-  const { TailscaleNode } = yield* Effect.tryPromise(() => import("tailscale-js"))
+  const { TailscaleNode } = yield* Effect.tryPromise({ try: () => import("tailscale-js"), catch: nativeError })
   const fs = yield* FileSystem.FileSystem
   const dir = options.ephemeral
     ? yield* fs.makeTempDirectoryScoped({ prefix: "opencode-tailscale-" })
@@ -46,8 +59,8 @@ export const serveTailnet = Effect.fnUntraced(function* (
     )
   }
   const node = yield* Effect.acquireRelease(
-    Effect.try(
-      () =>
+    Effect.try({
+      try: () =>
         new TailscaleNode({
           hostname: options.hostname,
           dir,
@@ -55,7 +68,8 @@ export const serveTailnet = Effect.fnUntraced(function* (
           authKey: options.authKey === undefined ? undefined : Redacted.value(options.authKey),
           controlURL: options.controlURL,
         }),
-    ),
+      catch: nativeError,
+    }),
     (node) => Effect.promise(() => node.close()),
   )
   const settings = { hostname: options.hostname, port: options.port }
