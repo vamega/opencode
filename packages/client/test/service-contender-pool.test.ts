@@ -23,6 +23,7 @@ test("remembers the first startup failure and reports it once no attempt is left
   pool.add(failed)
   await finished(failed)
 
+  expect(failed.stderr()).toBe("first failure")
   expect(pool.reap()).toBeUndefined()
   expect(pool.failure()?.message).toContain("first failure")
   expect(pool.shouldRecruit(false)).toBe(false)
@@ -30,6 +31,24 @@ test("remembers the first startup failure and reports it once no attempt is left
   survivor.child.kill("SIGKILL")
   await finished(survivor)
   expect(pool.reap()?.message).toContain("first failure")
+})
+
+// Windows uses the legacy stderr path because the startup report requires a POSIX file descriptor.
+test.skipIf(process.platform === "win32")("reports on fd 3 with stdout and stderr detached", async () => {
+  const failed = spawn(
+    `const { fstatSync, statSync, writeSync } = require("node:fs")
+    const nullDevice = statSync("/dev/null").rdev
+    const detached = [1, 2].every((fd) => {
+      const stat = fstatSync(fd)
+      return stat.isCharacterDevice() && stat.rdev === nullDevice
+    })
+    writeSync(3, detached ? "startup failure on fd " + process.env.OPENCODE_SERVICE_REPORT_FD : "standard streams attached")
+    process.exit(17)`,
+    true,
+  )
+  await finished(failed)
+  expect(failed.stderr()).toBe("startup failure on fd 3")
+  expect(failed.child.exitCode).toBe(17)
 })
 
 test("reports a startup failure while a descendant keeps stderr open", async () => {
@@ -123,8 +142,8 @@ test("an answering service resets the backoff to the base spawn delay", async ()
   expect(pool.shouldRecruit(false)).toBe(true)
 })
 
-function spawn(code: string) {
-  const contender = spawnServiceContender(process.execPath, ["-e", code])
+function spawn(code: string, startupReport?: boolean) {
+  const contender = spawnServiceContender(process.execPath, ["-e", code], undefined, startupReport)
   spawned.push(contender)
   return contender
 }
