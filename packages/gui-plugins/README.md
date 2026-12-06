@@ -556,7 +556,7 @@ A built-in always runs, whatever setting is saved under its id, so Extensions â€
 
 ## Build your first plugin
 
-Pairing connects another device to this machine's server from anywhere, and keeps the display awake. It is small and uses both processes: a main entry that turns on remote access through the CLI and owns a power-save blocker, and a window entry that adds a settings page and a command. The window asks the local server for its remote address and pairing codes through `ctx.servers`: that server's `ServerRef` is already authenticated in the window, so its credentials never leave main. Each block below is its shipping source.
+Pairing connects another device to this machine's server from anywhere, and keeps the display awake. It is small and uses both processes: a main entry that turns on remote access through the CLI and owns a power-save blocker, and a window entry that adds a settings page and a command. The window asks the local server for its remote address and pairing codes through `ctx.servers`: that server's `ServerRef` is already authenticated in the window, so its credentials never leave main. On Linux and macOS, Desktopâ€™s Pairing settings also manage the embedded Tailscale machine through the local CLI. Sign in to the tailnet first, then use Pair device in the Tailscale row to issue a fresh pairing link for the private listener. Disconnect keeps the machine identity for the next connection. The web client can redeem this link from a device with access to the tailnet. Each block below is its shipping source.
 
 1. **Define the contract.** `contract.ts` holds the tokens other code may import, here the Ipc between pairing's main and window entries. It carries only what needs the main process: remote access, a setting of the background service, and the display sleep blocker. The schemas type both sides and encode every value.
 
@@ -565,6 +565,7 @@ Pairing connects another device to this machine's server from anywhere, and keep
 ```ts
 import { Schema } from "effect"
 import { Ipc } from "@opencode/plugin/gui"
+import { Tailnet } from "@opencode/schema/tailnet"
 
 /**
  * Turns on remote access and keeps this machine's display awake while another device uses it. The window asks the
@@ -574,6 +575,8 @@ import { Ipc } from "@opencode/plugin/gui"
 export const Pairing = Ipc.define({
   id: "pairing",
   methods: {
+    /** Manage the desktop's own embedded Tailscale machine through its local CLI. */
+    tailnet: { input: Schema.Literals(["status", "enable", "disable"]), output: Tailnet.Status },
     /** Whether remote access is on: the background service serves an OpenTunnel address. */
     remote: { output: Schema.Boolean },
     /**
@@ -615,10 +618,12 @@ export default Plugin.define({
 
 ```ts
 import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { powerSaveBlocker } from "electron"
 import { Schema } from "effect"
 import { builtinMainContext } from "@opencode/plugin/gui/builtin"
 import type { Plugin } from "@opencode/plugin/gui/main"
+import { Tailnet } from "@opencode/schema/tailnet"
 import { Pairing } from "./contract"
 import { createDispatch } from "./dispatch"
 import {
@@ -732,6 +737,19 @@ const setup: Plugin.MainSetup = (ctx) => {
   ctx.onCleanup(() => dispatch({ type: "disposed" }))
 
   ctx.provide(Pairing, {
+    tailnet: async (action, caller) => {
+      const result = await promisify(execFile)(
+        cli.command[0] ?? "opencode",
+        [...cli.command.slice(1), "service", "tailscale", action, "--json"],
+        {
+          signal: action === "status" ? AbortSignal.any([ctx.signal, caller.signal]) : ctx.signal,
+          timeout: 20_000,
+          windowsHide: true,
+        },
+      )
+
+      return Schema.decodeUnknownSync(Schema.fromJsonString(Tailnet.Status))(result.stdout)
+    },
     remote: async (_, caller) => (await service({ kind: "get-remote" }, caller.signal)) === true,
     // Changing the setting stops the service, and starting it again brings it back. A window that closes meanwhile
     // does not cancel the change.
@@ -759,6 +777,7 @@ import type definition from "./index"
 
 const setup: Plugin.Setup<typeof definition> = (ctx) => {
   if (!ctx.desktop) return
+  const tailnetAvailable = ctx.desktop.os !== "windows"
   const layout = ctx.layout
   const servers = ctx.servers
   const pairing = ctx.use(Pairing)
@@ -796,6 +815,9 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
 
       return [
         pairingEntry,
+        ...(tailnetAvailable && local()
+          ? [{ id: "settings-tailscale", title: ctx.t("tailnet.title"), keywords: "private tailnet device pairing" }]
+          : []),
         {
           id: "settings-remote-access",
           title: ctx.t("remote.title"),
@@ -812,7 +834,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     },
     render: () => (
       <Suspense>
-        <Page server={local} pairing={pairing} address={address} />
+        <Page server={local} pairing={pairing} address={address} tailnetAvailable={tailnetAvailable} />
       </Suspense>
     ),
   })

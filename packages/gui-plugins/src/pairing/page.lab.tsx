@@ -36,6 +36,7 @@ function PairingLab(args: Args) {
               return { status: "active", value: mock.client, generation: 1 }
             }}
             address={pairingAddress()}
+            tailnetAvailable
           />
         </PairingHost>
       )}

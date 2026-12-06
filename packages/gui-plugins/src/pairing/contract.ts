@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Ipc } from "@opencode/plugin/gui"
+import { Tailnet } from "@opencode/schema/tailnet"
 
 /**
  * Turns on remote access and keeps this machine's display awake while another device uses it. The window asks the
@@ -9,6 +10,8 @@ import { Ipc } from "@opencode/plugin/gui"
 export const Pairing = Ipc.define({
   id: "pairing",
   methods: {
+    /** Manage the desktop's own embedded Tailscale machine through its local CLI. */
+    tailnet: { input: Schema.Literals(["status", "enable", "disable"]), output: Tailnet.Status },
     /** Whether remote access is on: the background service serves an OpenTunnel address. */
     remote: { output: Schema.Boolean },
     /**

@@ -1,5 +1,22 @@
 import { expect, test } from "../../lab/playwright/test"
 
+test("Desktop pairs through its private Tailscale listener while remote access is off", async ({ mount, page }) => {
+  const component = await mount("plugins-pairing--first-pairing")
+  const row = component.locator('[data-action="settings-tailscale"]')
+  const remote = component.getByRole("switch", { name: "Remote access", exact: true })
+
+  await row.getByRole("button", { name: "Connect", exact: true }).click()
+  await expect(row).toContainText("opencode is connected to your tailnet.")
+  await row.getByRole("button", { name: "Pair device" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Edit" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(remote).not.toBeChecked()
+  await row.getByRole("button", { name: "Disconnect" }).click()
+  await expect(row).toContainText("Join your tailnet as opencode.")
+})
+
 test("the connect screen can retry a failed health check after scanning a one-time QR code", async ({ mount }) => {
   const component = await mount("app-connect-to-server--retry-after-scan")
   await component.getByRole("button", { name: "Read fixture QR code" }).click()

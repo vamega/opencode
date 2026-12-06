@@ -38,6 +38,7 @@ export function pairingRemote(input: {
 }) {
   const state = {
     enabled: input.enabled,
+    tailnet: false,
     screen: input.screenActive ?? false,
     issued: 0,
     tunnelPolls: input.response === "Tunnel connects slowly" ? 3 : 0,
@@ -79,6 +80,14 @@ export function pairingRemote(input: {
   }
 
   const client: IpcClient<typeof Pairing.spec> = {
+    tailnet: async (action) => {
+      if (action !== "status") state.tailnet = action === "enable"
+      const settings = { hostname: "opencode", port: 4096 }
+
+      return state.tailnet
+        ? { ...settings, state: "online", urls: ["http://100.64.0.1:4096"] }
+        : { ...settings, state: "disabled" }
+    },
     remote: async () => {
       fail("Remote read fails")
 

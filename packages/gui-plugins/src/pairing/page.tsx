@@ -23,6 +23,7 @@ import {
   type PairingEvent,
 } from "./machine"
 import { parseAddress, remoteAddress } from "./remote"
+import { TailnetRow } from "./tailnet-row"
 
 type Client = IpcClient<typeof Pairing.spec>
 
@@ -55,6 +56,7 @@ export default function PairingPage(props: {
   server: Accessor<PairingServer | undefined>
   pairing: Accessor<Live<Client>>
   address: PairingAddressStore
+  tailnetAvailable: boolean
 }) {
   const ctx = usePlugin<typeof definition>()
   const ui = ctx.ui
@@ -129,7 +131,12 @@ export default function PairingPage(props: {
 
     if (effect.type === "open-dialog") {
       opened.dialog = dialogs.open(() => (
-        <DialogPairing dialog={() => pairingState().dialog} address={() => pairingState().address} onEvent={dispatch} />
+        <DialogPairing
+          dialog={() => pairingState().dialog}
+          address={() => pairingState().address}
+          fixedAddress={() => !!pairingState().tailnetAddress}
+          onEvent={dispatch}
+        />
       ))
 
       return
@@ -272,6 +279,11 @@ export default function PairingPage(props: {
               onChange={(enabled) => dispatch({ type: "toggled", enabled })}
             />
           </ui.SettingsRow>
+          <Show when={props.tailnetAvailable && props.server() && main()} keyed>
+            {(live) => (
+              <TailnetRow client={live.value} onPair={(tailnetAddress) => dispatch({ type: "dialog.opened", tailnetAddress })} />
+            )}
+          </Show>
           <ui.SettingsRow
             id="settings-keep-screen-active"
             title={ctx.t("screenActive.title")}
@@ -295,6 +307,7 @@ function DialogPairing(props: {
   dialog: Accessor<DialogState>
   /** The address the user chose, which the editor starts from; undefined while pairing goes through remote access. */
   address: Accessor<string | undefined>
+  fixedAddress: Accessor<boolean>
   onEvent: (
     event: Extract<PairingEvent, { type: "code.refresh" | "retry" | "tick" | "dialog.closed" | "address.saved" }>,
   ) => void
@@ -499,9 +512,11 @@ function DialogPairing(props: {
                     </span>
                     {/* The actions wrap together, so a narrow dialog keeps them in one row, right-aligned under the countdown. */}
                     <div class="ms-auto flex items-center gap-2">
-                      <Button variant="ghost" onClick={edit}>
-                        {ctx.t("edit")}
-                      </Button>
+                      <Show when={!props.fixedAddress()}>
+                        <Button variant="ghost" onClick={edit}>
+                          {ctx.t("edit")}
+                        </Button>
+                      </Show>
                       {refresh(() => current().refreshing)}
                       <Button
                         variant="neutral"

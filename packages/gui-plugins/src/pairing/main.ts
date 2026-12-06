@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { powerSaveBlocker } from "electron"
 import { Schema } from "effect"
 import { builtinMainContext } from "@opencode/plugin/gui/builtin"
 import type { Plugin } from "@opencode/plugin/gui/main"
+import { Tailnet } from "@opencode/schema/tailnet"
 import { Pairing } from "./contract"
 import { createDispatch } from "./dispatch"
 import {
@@ -116,6 +118,19 @@ const setup: Plugin.MainSetup = (ctx) => {
   ctx.onCleanup(() => dispatch({ type: "disposed" }))
 
   ctx.provide(Pairing, {
+    tailnet: async (action, caller) => {
+      const result = await promisify(execFile)(
+        cli.command[0] ?? "opencode",
+        [...cli.command.slice(1), "service", "tailscale", action, "--json"],
+        {
+          signal: action === "status" ? AbortSignal.any([ctx.signal, caller.signal]) : ctx.signal,
+          timeout: 20_000,
+          windowsHide: true,
+        },
+      )
+
+      return Schema.decodeUnknownSync(Schema.fromJsonString(Tailnet.Status))(result.stdout)
+    },
     remote: async (_, caller) => (await service({ kind: "get-remote" }, caller.signal)) === true,
     // Changing the setting stops the service, and starting it again brings it back. A window that closes meanwhile
     // does not cancel the change.

@@ -29,6 +29,7 @@ function PairingDialogLab(props: { preset: Preset; localServer: boolean }) {
           server={() => (!opened() || props.localServer ? mock.server : undefined)}
           pairing={() => ({ status: "active", value: client, generation: 1 })}
           address={address}
+          tailnetAvailable
         />
       </div>
     </PairingHost>

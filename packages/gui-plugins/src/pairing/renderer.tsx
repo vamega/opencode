@@ -6,6 +6,7 @@ import type definition from "./index"
 
 const setup: Plugin.Setup<typeof definition> = (ctx) => {
   if (!ctx.desktop) return
+  const tailnetAvailable = ctx.desktop.os !== "windows"
   const layout = ctx.layout
   const servers = ctx.servers
   const pairing = ctx.use(Pairing)
@@ -43,6 +44,9 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
 
       return [
         pairingEntry,
+        ...(tailnetAvailable && local()
+          ? [{ id: "settings-tailscale", title: ctx.t("tailnet.title"), keywords: "private tailnet device pairing" }]
+          : []),
         {
           id: "settings-remote-access",
           title: ctx.t("remote.title"),
@@ -59,7 +63,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     },
     render: () => (
       <Suspense>
-        <Page server={local} pairing={pairing} address={address} />
+        <Page server={local} pairing={pairing} address={address} tailnetAvailable={tailnetAvailable} />
       </Suspense>
     ),
   })

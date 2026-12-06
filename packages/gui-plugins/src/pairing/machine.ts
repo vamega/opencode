@@ -130,6 +130,8 @@ export type PairingState = {
    * it is set, the dialog pairs through it and never reads or changes remote access.
    */
   readonly address: string | undefined
+  /** The private listener selected for this pairing only. */
+  readonly tailnetAddress?: string
   readonly remote: RemoteState
   readonly screen: ScreenState
   readonly dialog: DialogState
@@ -157,7 +159,7 @@ export type PairingEvent =
   /** The display sleep setting's change failed or timed out. */
   | { readonly type: "screen.change.failed"; readonly attempt: number }
   /** The user clicked "Pair device". */
-  | { readonly type: "dialog.opened" }
+  | { readonly type: "dialog.opened"; readonly tailnetAddress?: string }
   | { readonly type: "dialog.closed" }
   | { readonly type: "tunnel.found"; readonly attempt: number; readonly tunnel: string }
   /** The server advertises no tunnel yet, or the request failed or timed out. */
@@ -385,20 +387,21 @@ export function transitionPairing(state: PairingState, event: PairingEvent): Pai
   if (event.type === "dialog.opened") {
     if (dialog.status !== "closed") return { state, effects: NONE }
 
-    const opened: PairingState = { ...state, dialog: { status: "turning-on" } }
+    const opened: PairingState = { ...state, tailnetAddress: event.tailnetAddress, dialog: { status: "turning-on" } }
     const effects: readonly PairingEffect[] = [{ type: "open-dialog" }]
 
     // Pairing through remote access tries it again after a failure; a chosen address never touches it.
-    if (remote.status === "failed" && state.address === undefined)
+    if (remote.status === "failed" && state.address === undefined && !event.tailnetAddress)
       return settle(...change(opened, effects, true, false))
 
     return settle(opened, effects)
   }
 
-  if (event.type === "dialog.closed") return toDialog(state, NONE, { status: "closed" })
+  if (event.type === "dialog.closed")
+    return toDialog(state.tailnetAddress ? { ...state, tailnetAddress: undefined } : state, NONE, { status: "closed" })
 
   if (event.type === "address.saved") {
-    if (dialog.status === "closed") return { state, effects: NONE }
+    if (dialog.status === "closed" || state.tailnetAddress) return { state, effects: NONE }
 
     const pairing = dialog.status === "code" || dialog.status === "ready" || dialog.status === "code-error"
 
@@ -709,6 +712,7 @@ function settle(state: PairingState, effects: readonly PairingEffect[]): Pairing
   const remote = state.remote
 
   if (dialog.status === "closed") return { state, effects }
+  const address = state.tailnetAddress ?? state.address
 
   // Codes and the tunnel address come from the local server.
   if (!state.server) return toDialog(state, effects, { status: "unavailable" })
@@ -720,7 +724,7 @@ function settle(state: PairingState, effects: readonly PairingEffect[]): Pairing
     dialog.status === "code-error"
   ) {
     // A chosen address needs only the server.
-    if (state.address !== undefined) return { state, effects }
+    if (address !== undefined) return { state, effects }
 
     if (remote.status === "failed") return toDialog(state, effects, { status: "failed", reason: "remote" })
 
@@ -743,7 +747,7 @@ function settle(state: PairingState, effects: readonly PairingEffect[]): Pairing
     return { state, effects }
   }
 
-  if (state.address !== undefined) return fetchAddressCode(state, effects, state.address)
+  if (address !== undefined) return fetchAddressCode(state, effects, address)
 
   return setUp(state, effects)
 }

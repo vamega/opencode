@@ -103,6 +103,26 @@ const setScreen = (generation: number, attempt: number, enabled: boolean): Pairi
 })
 
 describe("transitionPairing", () => {
+  test("a tailnet QR uses the online machine for this pairing and preserves the saved address", () => {
+    const address = "http://100.67.89.10:4096"
+    const initial = createPairingState("https://custom.example")
+
+    const opened = replay([
+      { type: "server.changed", available: true },
+      { type: "dialog.opened", tailnetAddress: address },
+    ], initial)
+
+    expect(opened.effects.map((effect) => effect.type)).toEqual(["open-dialog", "fetch-code"])
+    const loaded = step(opened.state, { type: "code.loaded", attempt: 1, code: "once", expiresIn: 60, now: 0 })
+    expect(viewDialog(loaded.state.dialog)).toMatchObject({
+      url: address + "/auth/connect/once",
+      qr: JSON.stringify({ code: "once", urls: [address] }),
+    })
+    const closed = step(loaded.state, { type: "dialog.closed" })
+    const again = step(closed.state, { type: "dialog.opened" })
+    expect(again.state.dialog).toMatchObject({ status: "code", address: "https://custom.example" })
+  })
+
   test("starting reads both settings through the active generation", () => {
     expect(started.remote).toEqual({ status: "loading", generation: 1, attempt: 1, step: "reading", failures: 0 })
     expect(started.screen).toEqual({ status: "loading", generation: 1, attempt: 2, step: "reading", failures: 0 })
