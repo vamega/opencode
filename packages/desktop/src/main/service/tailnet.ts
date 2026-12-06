@@ -4,6 +4,18 @@ import { Schema } from "effect"
 import { Tailnet } from "@opencode/schema/tailnet"
 import type { Registration } from "./sidecar-credentials"
 
+/** An explicit stop-on-quit preference applies once we know the adopted server has no active tailnet. */
+export async function canStopOnQuit(owner: Registration, status: () => Promise<Tailnet.Status>) {
+  if (owner.hasControl === false) return true
+
+  if (!owner.hasControl || !owner.instance.id) return false
+
+  return status().then(
+    (snapshot) => snapshot.state === "disabled",
+    () => false,
+  )
+}
+
 export async function requestDesktopTailnet(
   cli: readonly string[],
   owner: Registration | undefined,

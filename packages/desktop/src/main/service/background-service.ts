@@ -15,6 +15,7 @@ import { DesktopCli } from "./desktop-cli"
 import { getKeepServiceRunning } from "./keep-running"
 import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
+import { canStopOnQuit, requestDesktopTailnet } from "./tailnet"
 
 export * as BackgroundService from "./background-service"
 
@@ -122,14 +123,26 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
 })
 
 const stop = Effect.fn("BackgroundService.stop")(function* () {
-  const path = yield* Path.Path
   const reuse = !app.isPackaged && process.env.OPENCODE_DESKTOP_REUSE_SERVER === "1"
 
   // A reused development server belongs to whoever started it.
   if (reuse) return
+  const owner = SidecarCredentials.get()?.registration
+
+  if (!owner) return
+  const desktopCli = yield* DesktopCli.Service
+  const cli = yield* desktopCli.resolve
+
+  const permitted = yield* Effect.promise((signal) =>
+    canStopOnQuit(owner, () =>
+      requestDesktopTailnet(cli.command, owner, "status", AbortSignal.any([signal, AbortSignal.timeout(2_000)])),
+    ),
+  )
+
+  if (!permitted) return
   const client = yield* Effect.promise(() => import("@opencode/client/service"))
   yield* Effect.logInfo("stopping v2 background service on quit")
-  yield* Effect.tryPromise(() => client.Service.stop({ file: serviceFile(path, false), pty: "clear" })).pipe(
+  yield* Effect.tryPromise(() => client.Service.stop({ file: owner.file, instance: owner.instance, pty: "clear" })).pipe(
     Effect.catch((error) => Effect.logError("failed to stop v2 background service on quit", { error })),
   )
 })
