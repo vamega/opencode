@@ -138,7 +138,7 @@
         "jsonc-parser": "3.3.1",
         "picocolors": "1.1.1",
         "solid-js": "catalog:",
-        "tailscale-js": "link:../../../tailscale-js",
+        "tailscale-js": "github:vamega/tailscale-js#4f4216f87abc9cc23afe6a14842302e77f273106",
         "web-tree-sitter": "0.25.10",
         "ws": "8.21.0",
       },
@@ -4234,7 +4234,7 @@
 
     "supports-preserve-symlinks-flag": ["supports-preserve-symlinks-flag@1.0.0", "", {}, "sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w=="],
 
-    "tailscale-js": ["tailscale-js@link:../tailscale-js", {}],
+    "tailscale-js": ["tailscale-js@github:vamega/tailscale-js#4f4216f", {}, "vamega-tailscale-js-4f4216f", "sha512-rWnUylXKtQkPmpQEZgVcGH1gwWm9bGQ2wrC2UEN4xtqDvk73C8MUZpBsqma77eu4HVWMZohY7sX2nKg2z+crWw=="],
 
     "tailwindcss": ["tailwindcss@4.3.3", "", {}, "sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ=="],
 
