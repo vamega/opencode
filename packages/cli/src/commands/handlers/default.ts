@@ -16,6 +16,7 @@ import { Service } from "@opencode/client/effect/service"
 import { OpenCode } from "@opencode/client/promise"
 import { findSession } from "../../session-target"
 import { errorMessage } from "../../util/error"
+import { requestTailnet } from "../../services/tailscale-control"
 
 export default Runtime.handler(Commands, (input) =>
   Effect.gen(function* () {
@@ -103,7 +104,7 @@ export default Runtime.handler(Commands, (input) =>
     const npm = yield* Npm.Service
     const fileSystem = yield* FileSystem.FileSystem
     const runServicePromise = Effect.runPromiseWith(Context.make(FileSystem.FileSystem, fileSystem))
-    const context = yield* Effect.context<FileSystem.FileSystem>()
+    const context = yield* Effect.context<FileSystem.FileSystem | Global.Service>()
     const runFork = Effect.runForkWith(context)
     const runPromise = Effect.runPromiseWith(context)
     const service = server.service
@@ -122,6 +123,10 @@ export default Runtime.handler(Commands, (input) =>
           ? {
               reconnect: (signal) => runServicePromise(service.reconnect(), { signal }),
               restart: () => runServicePromise(service.restart()),
+              tailnet:
+                process.platform === "linux" || process.platform === "darwin"
+                  ? (command, pid, signal) => runPromise(requestTailnet(command, pid), { signal })
+                  : undefined,
             }
           : undefined,
       },

@@ -53,7 +53,7 @@ import { ErrorComponent } from "./component/error-component"
 import { PluginRouteMissing } from "./component/plugin-route-missing"
 import { EditorContextProvider } from "./context/editor"
 import { useEvent } from "./context/event"
-import { ClientProvider, useClient } from "./context/client"
+import { ClientProvider, useClient, type TailnetControl } from "./context/client"
 import { StartupLoading } from "./component/startup-loading"
 import { DevToolsBar } from "./component/devtools-bar"
 import { Reconnecting } from "./component/reconnecting"
@@ -196,6 +196,7 @@ export type TuiInput = {
     service?: {
       reconnect: (signal: AbortSignal) => Promise<Endpoint>
       restart: () => Promise<void>
+      tailnet?: TailnetControl
     }
   }
   args: Args
@@ -243,6 +244,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
           return { api: OpenCode.make(next), url: endpoint.url, headers: next.headers }
         },
         restart: managed.restart,
+        tailnet: managed.tailnet,
       }
     : undefined
   const exit = {

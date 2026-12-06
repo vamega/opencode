@@ -1,4 +1,5 @@
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client"
+import type { Tailnet } from "@opencode/schema/tailnet"
 import { createClientConnection, createPersistentPtyClient } from "@opencode/client/solid"
 import { createGlobalEmitter } from "@solid-primitives/event-bus"
 import { onCleanup } from "solid-js"
@@ -6,9 +7,12 @@ import { createSimpleContext } from "./helper"
 import { createMediaCache } from "../util/media"
 import { useLog } from "./log"
 
+export type TailnetControl = (command: Tailnet.Command, pid: number, signal?: AbortSignal) => Promise<Tailnet.Status>
+
 type ManagedService = {
   reconnect: (signal: AbortSignal) => Promise<{ api: OpenCodeClient; url?: string; headers?: Record<string, string> }>
   restart: () => Promise<void>
+  tailnet?: TailnetControl
 }
 
 type ClientEventMap = { [Type in OpenCodeEvent["type"]]: Extract<OpenCodeEvent, { type: Type }> }
@@ -71,6 +75,7 @@ export const {
       connection,
       media,
       restart: service?.restart,
+      ...(service?.tailnet && { tailnet: service.tailnet }),
     }
   },
 })
