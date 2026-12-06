@@ -1,7 +1,8 @@
 import { privateDirectory } from "@opencode/util/private-executable"
 import path from "node:path"
 import { Tailnet } from "@opencode/schema/tailnet"
-import { Effect, FileSystem, Redacted, Schema } from "effect"
+import { Effect, Option, Redacted, Schema } from "effect"
+import { open } from "node:fs/promises"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http"
 import { Env } from "../env"
@@ -11,7 +12,12 @@ import { ServiceConfig } from "./service-config"
 // and its TCP forwarders never mount the management listener or authenticate with this key.
 export const Control = Schema.Struct({ socket: Schema.NonEmptyString, token: Schema.NonEmptyString })
 export type Control = typeof Control.Type
-const Registration = Schema.fromJsonString(Schema.Struct({ control: Schema.optional(Control), pid: Schema.Int }))
+const decodeRegistration = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ id: Schema.optional(Schema.String), control: Schema.optional(Control), pid: Schema.Int }),
+  ),
+)
+export type TailnetOwner = { readonly file: string; readonly pid: number; readonly id: string }
 const Enrollment = Schema.Struct({
   authKey: Schema.optional(Schema.String),
   controlURL: Schema.optional(Schema.String),
@@ -21,16 +27,26 @@ export class TailnetControlError extends Error {}
 
 const Request = Schema.Struct({ command: Tailnet.Command, enrollment: Schema.optional(Enrollment) })
 
-export const requestTailnet = Effect.fnUntraced(function* (command: Tailnet.Command, expectedPID?: number) {
-  const fs = yield* FileSystem.FileSystem
-  const file = yield* ServiceConfig.registrationFile()
-  const info = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Registration)))
+export const requestTailnet = Effect.fnUntraced(function* (command: Tailnet.Command, owner?: number | TailnetOwner) {
+  const pinned = typeof owner === "object" ? owner : undefined
+  const file = pinned?.file ?? (yield* ServiceConfig.registrationFile())
+  if (!path.isAbsolute(file)) return yield* Effect.fail(new Error("The service registration path must be absolute."))
+  const info = yield* Effect.tryPromise(async () => {
+    await using registration = await open(file, "r")
+    const stat = await registration.stat()
+    if (!stat.isFile() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0)))
+      throw new Error("A private registration belonging to the current OS user is required.")
+    const info = decodeRegistration(await registration.readFile("utf8"))
+    if (Option.isNone(info)) throw new Error("Invalid local service registration.")
+    return info.value
+  })
+  const pid = typeof owner === "number" ? owner : pinned?.pid
+  if ((pid !== undefined && info.pid !== pid) || (pinned && info.id !== pinned.id))
+    return yield* Effect.fail(new Error("The local service changed. Reconnect before managing Tailscale."))
   if (!info.control)
     return yield* Effect.fail(
       new Error("This service does not support managed Tailscale. Restart it with this OpenCode build."),
     )
-  if (expectedPID !== undefined && info.pid !== expectedPID)
-    return yield* Effect.fail(new Error("The local service changed. Reconnect before managing Tailscale."))
   const { socket, token } = info.control
   const enrollment = command.action === "enable" ? Env.takeTailscaleEnrollment() : undefined
   const body = JSON.stringify({

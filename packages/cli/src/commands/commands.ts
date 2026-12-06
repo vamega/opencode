@@ -543,6 +543,18 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
           description: "Manage the background server's private tailnet listener",
           params: {
             action: Argument.Literals("action", ["enable", "status", "disable"]),
+            // Native Desktop passes the registration and generation it adopted. This path never starts a service.
+            serviceFile: Flag.String("service-file").pipe(Flag.withHidden, Flag.optional),
+            servicePid: Flag.Int("service-pid").pipe(
+              Flag.withSchema(Schema.Int.check(Schema.isGreaterThan(0))),
+              Flag.withHidden,
+              Flag.optional,
+            ),
+            serviceId: Flag.String("service-id").pipe(
+              Flag.withSchema(Schema.NonEmptyString),
+              Flag.withHidden,
+              Flag.optional,
+            ),
             hostname: tailnetHostname("hostname"),
             port: tailnetPort("port"),
             json: Flag.Boolean("json").pipe(
