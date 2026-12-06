@@ -36,6 +36,11 @@ export type EnsureReason = "missing" | "version-mismatch"
 export type EnsureOptions = DiscoverOptions & {
   /** Service command and arguments. Defaults to `opencode serve --service`. */
   readonly command?: ReadonlyArray<string>
+  /**
+   * The command can report startup failures on fd 3 on POSIX, so its standard streams may be detached.
+   * Only opt in for a known compatible CLI. Commands found on PATH and custom commands default to stderr.
+   */
+  readonly startupReport?: boolean
   /** Environment variables added to the inherited service process environment. */
   readonly env?: Readonly<Record<string, string>>
   /** Called once before spawning a new service process. */

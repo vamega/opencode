@@ -20,12 +20,16 @@ export function spawnServiceContender(
   command: string,
   args: ReadonlyArray<string>,
   env?: Readonly<Record<string, string | undefined>>,
+  startupReport = false,
 ): ServiceContender {
+  // A Go library can terminate the process with SIGPIPE when it writes to stderr after this client exits.
+  // The service reports startup errors on a separate pipe; legacy/custom commands still report on stderr.
+  const report = startupReport && process.platform !== "win32"
   const child = spawn(command, args, {
     detached: true,
     windowsHide: true,
-    stdio: ["ignore", "ignore", "pipe"],
-    env: { ...process.env, ...appImageEnv, ...env },
+    stdio: report ? ["ignore", "ignore", "ignore", "pipe"] : ["ignore", "ignore", "pipe"],
+    env: { ...process.env, ...appImageEnv, ...env, OPENCODE_SERVICE_REPORT_FD: report ? "3" : undefined },
   })
   let error: Error | undefined
   let exited = false
@@ -37,8 +41,10 @@ export function spawnServiceContender(
         ? Buffer.from(tail)
         : Buffer.concat([stderr.subarray(-(stderrLimit - tail.length)), tail])
   }
-  child.stderr?.on("data", onStderr)
-  if (child.stderr !== null && "unref" in child.stderr && typeof child.stderr.unref === "function") child.stderr.unref()
+  const pipe = report ? child.stdio[3] : child.stderr
+  const diagnostics = pipe && "resume" in pipe ? pipe : undefined
+  diagnostics?.on("data", onStderr)
+  if (diagnostics && "unref" in diagnostics && typeof diagnostics.unref === "function") diagnostics.unref()
   child.once("error", (cause) => {
     error = new Error("Failed to start server", { cause })
   })
@@ -57,8 +63,8 @@ export function spawnServiceContender(
     exited: () => exited,
     stderr: () => stderr.toString("utf8").trim(),
     release: () => {
-      child.stderr?.off("data", onStderr)
-      child.stderr?.resume()
+      diagnostics?.off("data", onStderr)
+      diagnostics?.resume()
       stderr = Buffer.alloc(0)
     },
   }

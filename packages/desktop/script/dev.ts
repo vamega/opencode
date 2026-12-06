@@ -65,6 +65,8 @@ function selectOptions(): DevOptions {
 }
 
 async function prepareDevServer(source: ServerSource) {
+  // Downloaded versions can predate the service startup report. Only opt in for this checkout's own CLI.
+  process.env.OPENCODE_DESKTOP_CLI_STARTUP_REPORT = source.type === "build" ? "1" : "0"
   if (process.env.OPENCODE_DESKTOP_REUSE_SERVER !== "1") return prepareServer(source)
 
   if (source.type === "download") {

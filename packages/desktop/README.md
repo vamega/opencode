@@ -34,6 +34,11 @@ downloads the published dev CLI, `beta` downloads the beta CLI, and `prod`/`late
 `bun dev` is separate from packaging: it uses local renderer/server mode, the dev app identity, and the CLI source by
 default. `bun dev --download-server <version>` instead downloads that CLI version for local development.
 
+On Linux and macOS, the source CLI and the CLI shipped with Desktop use a separate pipe for startup errors so a running
+service can outlive the window that started it. Downloaded development CLIs keep their existing stderr diagnostics.
+When packaging Desktop with an older CLI that lacks the startup report, an early startup failure may show only its exit
+code. Run that CLI's `serve --service` in a terminal to see its diagnostic.
+
 ## Beta channel
 
 Every push to the `beta` branch publishes OpenCode Beta (`ai.opencode.desktop.beta`) as version `0.0.0-beta-<run>` to

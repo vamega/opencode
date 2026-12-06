@@ -3,6 +3,7 @@
 import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
+import { finishStartupReport } from "./services/startup-report"
 import { defaultTeardown, getErrorReported } from "effect/Runtime"
 import { Commands } from "./commands/commands"
 import { Runtime } from "./framework/runtime"
@@ -173,12 +174,12 @@ Effect.gen(function* () {
   ),
   Effect.provide(NodeServices.layer),
   Effect.scoped,
-  // runMain's default reporter logs the fatal cause to stdout. Write it to stderr instead: the
-  // desktop and `Service.ensure` only capture stderr from `serve --service`, so this is the only
-  // channel through which a startup failure's reason reaches the user.
+  // A detached service reports to its launching client without giving native code a transient stderr pipe.
+  // Standalone commands and older clients retain the ordinary stderr reporter.
   Effect.tapCause((cause) =>
     Effect.sync(() => {
       if (Cause.hasInterruptsOnly(cause)) return
+      if (finishStartupReport(() => Cause.pretty(cause))) return
       if (!getErrorReported(Cause.squash(cause))) return
       process.stderr.write(Cause.pretty(cause) + "\n")
     }),

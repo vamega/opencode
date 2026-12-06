@@ -85,6 +85,7 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
 
   const run = (version = setup.version) =>
     setup.client.Service.ensure({
+      startupReport: app.isPackaged || process.env.OPENCODE_DESKTOP_CLI_STARTUP_REPORT === "1",
       file: setup.file,
       version,
       // A fixed port makes a second contender fail to bind and back off; port 0 never collides, so two
