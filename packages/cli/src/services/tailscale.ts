@@ -2,7 +2,7 @@ import { Flock } from "@opencode/util/flock"
 import type { Tailnet } from "@opencode/schema/tailnet"
 import { Global } from "@opencode/util/global"
 import { install } from "@opencode/util/private-executable"
-import { Effect, FileSystem, Redacted } from "effect"
+import { Effect, FileSystem, Redacted, Schedule } from "effect"
 import { readFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import path from "node:path"
@@ -22,6 +22,14 @@ export class TailnetLibraryError extends Error {
     super(
       "OpenCode could not initialize its Tailscale libraries. Install the matching tailscale-js addon and libtailscale for this build, then enable Tailscale again.",
       { cause },
+    )
+  }
+}
+
+export class TailnetIdentityLockError extends Error {
+  constructor(directory: string) {
+    super(
+      `Could not confirm exclusive access to the managed Tailscale identity in ${directory}. Check for another service using this directory before retrying.`,
     )
   }
 }
@@ -53,10 +61,24 @@ export const serveTailnet = Effect.fnUntraced(function* (
     yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 })
     yield* fs.chmod(dir, 0o700)
     // Running two servers with the same persisted identity would put one machine key on the wire twice.
-    yield* Effect.acquireRelease(
-      Effect.tryPromise(() => Flock.acquire(dir, { dir, timeoutMs: 0 })),
+    const acquire = Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () => Flock.acquire(dir, { dir, timeoutMs: 0, recovery: managed ? "dead-local-process" : undefined }),
+        catch: (error) => error,
+      }),
       (lock) => Effect.promise(() => lock.release()),
     )
+    // Wait outside acquireRelease so disabling the service can interrupt a contested handoff.
+    yield* managed
+      ? acquire.pipe(
+          Effect.retry({
+            while: (error) => error instanceof Flock.TimeoutError,
+            times: 20,
+            schedule: Schedule.spaced("250 millis"),
+          }),
+          Effect.mapError((error) => (error instanceof Flock.TimeoutError ? new TailnetIdentityLockError(dir) : error)),
+        )
+      : acquire
   }
   const node = yield* Effect.acquireRelease(
     Effect.try({

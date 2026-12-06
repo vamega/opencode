@@ -6,6 +6,7 @@ type Msg = {
   dir: string
   staleMs?: number
   timeoutMs?: number
+  recovery?: Flock.Options["recovery"]
   baseDelayMs?: number
   maxDelayMs?: number
   holdMs?: number
@@ -60,6 +61,7 @@ async function main() {
     dir: msg.dir,
     staleMs: msg.staleMs,
     timeoutMs: msg.timeoutMs,
+    recovery: msg.recovery,
     baseDelayMs: msg.baseDelayMs,
     maxDelayMs: msg.maxDelayMs,
   })

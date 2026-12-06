@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fs from "fs/promises"
+import { once } from "node:events"
 import path from "path"
 import { Flock } from "@opencode/util/flock"
 import { Hash } from "@opencode/util/hash"
@@ -141,6 +142,70 @@ describe("util.flock", () => {
       await stopLockWorker(proc)
     }
   }, 20_000)
+
+  test.skipIf(process.platform === "win32")(
+    "process ownership preserves a suspended owner and recovers immediately after its death",
+    async () => {
+      await using tmp = await tmpdir("flock-test-")
+      const dir = tmp.path
+      const key = "managed-identity"
+      const ready = path.join(dir, "ready")
+      const proc = spawnLockWorker(worker, { key, dir, ready, holdMs: 60_000, recovery: "dead-local-process" })
+      const closed = once(proc, "close")
+      const options = { dir, recovery: "dead-local-process", timeoutMs: 0 } as const
+      try {
+        await waitForFile(ready)
+        proc.kill("SIGSTOP")
+        const heartbeat = path.join(lock(dir, key), "heartbeat")
+        const old = new Date(Date.now() - 120_000)
+        await fs.utimes(heartbeat, old, old)
+        await expect(Flock.acquire(key, options)).rejects.toBeInstanceOf(Flock.TimeoutError)
+        const now = new Date()
+        await fs.utimes(heartbeat, now, now)
+        proc.kill("SIGKILL")
+        await closed
+        await expect(Flock.acquire(key, { dir, timeoutMs: 0 })).rejects.toBeInstanceOf(Flock.TimeoutError)
+        if (process.platform === "linux") {
+          const metadata = path.join(lock(dir, key), "meta.json")
+          const owner = await readJson<{ pidNamespace: string }>(metadata)
+          expect(owner.pidNamespace).toBe(await fs.readlink("/proc/self/ns/pid"))
+          // Neither a legacy record nor the same PID in a sibling container proves this owner exited.
+          for (const pidNamespace of [undefined, "pid:[other]"]) {
+            await fs.writeFile(metadata, JSON.stringify({ ...owner, pidNamespace }))
+            await expect(Flock.acquire(key, options)).rejects.toBeInstanceOf(Flock.TimeoutError)
+          }
+          await fs.writeFile(metadata, JSON.stringify(owner))
+        }
+        // A recovery claimant could also be suspended; its age alone cannot permit a second breaker.
+        const breaker = lock(dir, key) + ".breaker"
+        await fs.mkdir(breaker)
+        await fs.utimes(breaker, old, old)
+        await expect(Flock.acquire(key, options)).rejects.toBeInstanceOf(Flock.TimeoutError)
+        await fs.rmdir(breaker)
+        await using recovered = await Flock.acquire(key, options)
+        expect((await readJson<{ pid: number }>(path.join(lock(dir, key), "meta.json"))).pid).toBe(process.pid)
+      } finally {
+        if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL")
+        await closed
+      }
+    },
+  )
+
+  test("process ownership leaves missing, invalid and foreign owner metadata intact", async () => {
+    await using tmp = await tmpdir("flock-test-")
+    const key = "managed-identity"
+    const lockDir = lock(tmp.path, key)
+    await fs.mkdir(lockDir)
+    await fs.writeFile(path.join(lockDir, "heartbeat"), "")
+    await fs.utimes(path.join(lockDir, "heartbeat"), new Date(0), new Date(0))
+    for (const metadata of [undefined, "{", "null", JSON.stringify({ hostname: "a-different-host.invalid", pid: 1 })]) {
+      if (metadata !== undefined) await fs.writeFile(path.join(lockDir, "meta.json"), metadata)
+      await expect(
+        Flock.acquire(key, { dir: tmp.path, recovery: "dead-local-process", timeoutMs: 0 }),
+      ).rejects.toBeInstanceOf(Flock.TimeoutError)
+      expect(await exists(lockDir)).toBe(true)
+    }
+  })
 
   test("breaks stale lock dirs when heartbeat is missing", async () => {
     await using tmp = await tmpdir("flock-test-")

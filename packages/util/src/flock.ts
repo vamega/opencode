@@ -1,7 +1,7 @@
 import path from "path"
 import os from "os"
 import { randomBytes, randomUUID } from "crypto"
-import { mkdir, readFile, rm, stat, utimes, writeFile } from "fs/promises"
+import { mkdir, readFile, readlink, rm, stat, utimes, writeFile } from "fs/promises"
 import { Hash } from "./hash.js"
 
 export type FlockGlobal = {
@@ -40,6 +40,8 @@ export namespace Flock {
   export interface Options {
     dir?: string
     signal?: AbortSignal
+    /** For process-owned data on a local filesystem shared within one host and PID namespace. */
+    recovery?: "dead-local-process"
     staleMs?: number
     timeoutMs?: number
     baseDelayMs?: number
@@ -48,6 +50,8 @@ export namespace Flock {
   }
 
   type Opts = {
+    recovery?: Options["recovery"]
+    pidNamespace?: string
     staleMs: number
     timeoutMs: number
     baseDelayMs: number
@@ -123,7 +127,30 @@ export namespace Flock {
     }
   }
 
-  async function stale(lockDir: string, heartbeatPath: string, metaPath: string, staleMs: number) {
+  async function stale(lockDir: string, heartbeatPath: string, metaPath: string, opts: Opts) {
+    if (opts.recovery === "dead-local-process") {
+      try {
+        const owner = JSON.parse(await readFile(metaPath, "utf8"))
+        // An old heartbeat alone cannot distinguish a crashed owner from a suspended one.
+        if (
+          owner?.hostname !== os.hostname() ||
+          (process.platform === "linux" && (!opts.pidNamespace || opts.pidNamespace !== owner.pidNamespace)) ||
+          typeof owner.token !== "string" ||
+          !owner.token ||
+          !Number.isInteger(owner.pid) ||
+          owner.pid <= 0 ||
+          owner.pid > 0x7fffffff
+        )
+          return false
+        process.kill(owner.pid, 0)
+        return false
+      } catch (error) {
+        if (code(error) === "ESRCH") return true
+        if (error instanceof SyntaxError || ["ENOENT", "ENOTDIR", "EPERM"].includes(code(error) ?? "")) return false
+        throw error
+      }
+    }
+    const { staleMs } = opts
     // Stale detection allows automatic recovery after crashed owners.
     const now = wall()
     const heartbeat = await stats(heartbeatPath)
@@ -156,7 +183,7 @@ export namespace Flock {
         throw err
       }
 
-      if (!(await stale(lockDir, heartbeatPath, metaPath, opts.staleMs))) {
+      if (!(await stale(lockDir, heartbeatPath, metaPath, opts))) {
         return { acquired: false }
       }
 
@@ -167,7 +194,7 @@ export namespace Flock {
         const errCode = code(claimErr)
         if (errCode === "EEXIST") {
           const breaker = await stats(breakerPath)
-          if (breaker && wall() - breaker.mtimeMs > opts.staleMs) {
+          if (!opts.recovery && breaker && wall() - breaker.mtimeMs > opts.staleMs) {
             await rm(breakerPath, { recursive: true, force: true }).catch(() => undefined)
           }
           return { acquired: false }
@@ -182,7 +209,7 @@ export namespace Flock {
 
       try {
         // Breaker ownership ensures only one contender performs stale cleanup.
-        if (!(await stale(lockDir, heartbeatPath, metaPath, opts.staleMs))) {
+        if (!(await stale(lockDir, heartbeatPath, metaPath, opts))) {
           return { acquired: false }
         }
 
@@ -206,6 +233,7 @@ export namespace Flock {
       token,
       pid: process.pid,
       hostname: os.hostname(),
+      pidNamespace: opts.pidNamespace,
       createdAt: new Date().toISOString(),
     }
 
@@ -289,7 +317,7 @@ export namespace Flock {
       }
 
       if (mono() > stop) {
-        throw new Error(`Timed out waiting for lock: ${input.key}`)
+        throw new TimeoutError(`Timed out waiting for lock: ${input.key}`)
       }
 
       attempt += 1
@@ -306,9 +334,17 @@ export namespace Flock {
     }
   }
 
+  export class TimeoutError extends Error {}
+
   export async function acquire(key: string, input: Options = {}): Promise<Lease> {
     input.signal?.throwIfAborted()
     const cfg: Opts = {
+      recovery: input.recovery,
+      // Linux containers can share a hostname and filesystem while seeing different PIDs.
+      pidNamespace:
+        process.platform === "linux" && input.recovery
+          ? await readlink("/proc/self/ns/pid").catch(() => undefined)
+          : undefined,
       staleMs: input.staleMs ?? defaultOpts.staleMs,
       timeoutMs: input.timeoutMs ?? defaultOpts.timeoutMs,
       baseDelayMs: input.baseDelayMs ?? defaultOpts.baseDelayMs,

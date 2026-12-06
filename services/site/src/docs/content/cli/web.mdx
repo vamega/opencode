@@ -69,6 +69,10 @@ The local TUI and Desktop can also set up the same service.
 
 Closing a client leaves the listener running. When the service restarts, it restores its saved identity and enabled state. Enrollment controls are available only to the service's local operating-system user. A paired browser or remote TUI can use the server with its ordinary OpenCode credentials.
 
+Keep the managed identity directory on local storage within one host and PID namespace. After a crash, the replacement service checks that the recorded process has exited before reclaiming its lock. Linux also checks the PID namespace recorded from procfs. A paused owner keeps its identity.
+
+If an owner record is incomplete, belongs to another host or PID namespace, or predates the Linux namespace check, the service reports the identity directory after a short wait. The same applies if a crash interrupted lock recovery itself. Stop all services using that directory, including any containers sharing it, and confirm that no process still uses the identity. You can then remove the abandoned directories whose names end in `.lock` or `.lock.breaker`, preserve the machine state files, and run `opencode service tailscale enable`.
+
 ```bash
 $ opencode service tailscale status
 $ opencode service tailscale disable
