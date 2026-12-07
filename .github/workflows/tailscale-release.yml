@@ -3,14 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [Tailscale]
-    paths:
-      - '.github/workflows/tailscale-release.yml'
-      - 'script/build-tailscale-release.sh'
-      - 'packages/cli/script/tailscale-release-smoke.mjs'
-      - 'packages/cli/script/build.ts'
-      - 'packages/cli/src/services/tailscale*.ts'
-      - 'packages/cli/package.json'
-      - 'bun.lock'
 permissions:
   contents: read
 
