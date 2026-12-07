@@ -75,13 +75,13 @@ if (!targets.length) throw new Error(`Unknown build target: ${requestedTarget}`)
 const tailnetPlugins: BunPlugin[] = []
 if (process.argv.includes("--embed-tailscale")) {
   if (
-    process.platform !== "linux" ||
+    (process.platform !== "linux" && process.platform !== "darwin") ||
     targets.length !== 1 ||
     targets[0].os !== process.platform ||
     targets[0].arch !== process.arch ||
     targets[0].abi !== undefined
   )
-    throw new Error("--embed-tailscale requires a native Linux glibc target")
+    throw new Error("--embed-tailscale requires a native macOS or Linux glibc target")
   const addon = process.env.TAILSCALE_JS_ADDON_PATH
   const library = process.env.LIBTAILSCALE_SO_PATH || process.env.LIBTAILSCALE_PATH
   if (!addon || !library)

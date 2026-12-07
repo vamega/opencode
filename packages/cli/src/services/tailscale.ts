@@ -160,7 +160,7 @@ export async function prepareTailnetLibraries(assets: TailnetAssets, bin: string
     })
   env.TAILSCALE_JS_ADDON_PATH ??= await unpack(assets.addon, "tailscale.node")
   if (!env.LIBTAILSCALE_SO_PATH && !env.LIBTAILSCALE_PATH)
-    env.LIBTAILSCALE_SO_PATH = await unpack(assets.library, "libtailscale.so")
+    env.LIBTAILSCALE_SO_PATH = await unpack(assets.library, process.platform === "darwin" ? "libtailscale.dylib" : "libtailscale.so")
 }
 
 // Relay bytes untouched so HTTP upgrades, streaming responses and Basic authentication all use the regular server.

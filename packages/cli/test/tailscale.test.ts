@@ -21,6 +21,7 @@ test("embedded tailnet assets repair their cached copy and honor an external add
   const env: NodeJS.ProcessEnv = { TAILSCALE_JS_ADDON_PATH: "/system/tailscale.node" }
   await prepareTailnetLibraries(assets, dir.path, env)
   const cached = env.LIBTAILSCALE_SO_PATH!
+  expect(path.basename(cached)).toBe(process.platform === "darwin" ? "libtailscale.dylib" : "libtailscale.so")
   expect(await readFile(cached, "utf8")).toBe("library")
   await writeFile(cached, "corrupt")
   delete env.LIBTAILSCALE_SO_PATH
