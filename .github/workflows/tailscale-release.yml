@@ -1,0 +1,90 @@
+name: Tailscale CLI archives
+on:
+  workflow_dispatch:
+  push:
+    branches: [Tailscale]
+    paths:
+      - '.github/workflows/tailscale-release.yml'
+      - 'script/build-tailscale-release.sh'
+      - 'packages/cli/script/tailscale-release-smoke.mjs'
+      - 'packages/cli/script/build.ts'
+      - 'packages/cli/src/services/tailscale*.ts'
+      - 'packages/cli/package.json'
+      - 'bun.lock'
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    if: github.repository == 'vamega/opencode'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-22.04, target: linux-x64, ext: so}
+          - {runner: ubuntu-22.04-arm, target: linux-arm64, ext: so}
+          - {runner: macos-15, target: darwin-arm64, ext: dylib}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    env:
+      OUTPUT_DIR: ${{ github.workspace }}/archives
+      TS_NO_LOGS_NO_SUPPORT: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Read the pinned binding source
+        id: binding
+        run: |
+          node -e 'const dep = require("./packages/cli/package.json").dependencies["tailscale-js"]; console.log("sha=" + /^github:vamega\/tailscale-js#([a-f0-9]{40})$/.exec(dep)[1])' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: vamega/tailscale-js
+          ref: ${{ steps.binding.outputs.sha }}
+          path: .ci/bindings
+          persist-credentials: false
+      - id: native
+        run: node -e 'console.log("sha=" + JSON.parse(require("fs").readFileSync(".ci/bindings/nix/flake.lock")).nodes.libtailscale.locked.rev)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: vamega/libtailscale
+          ref: ${{ steps.native.outputs.sha }}
+          path: .ci/native
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .ci/native/go.mod
+          cache-dependency-path: .ci/native/go.sum
+      - name: Build the pinned library and local coordination fixture
+        run: |
+          bash .ci/bindings/scripts/build-libtailscale.sh .ci/native "$RUNNER_TEMP/native"
+          cd .ci/native
+          go test -trimpath -c -o "$RUNNER_TEMP/tstestcontrol" "$GITHUB_WORKSPACE/.ci/bindings/nix/control_test.go"
+          {
+            echo "LIBTAILSCALE_INCLUDE_DIR=$RUNNER_TEMP/native"
+            echo "LIBTAILSCALE_PATH=$RUNNER_TEMP/native/libtailscale.${{ matrix.ext }}"
+            echo "TSTESTCONTROL=$RUNNER_TEMP/tstestcontrol"
+          } >> "$GITHUB_ENV"
+      - name: Build the distributable archive
+        run: bash script/build-tailscale-release.sh
+      - name: Exercise the extracted CLI from a private tailnet peer
+        run: |
+          cd "$OUTPUT_DIR"
+          shasum -a 256 -c "opencode-tailscale-${{ matrix.target }}.tar.gz.sha256"
+          tar xzf "opencode-tailscale-${{ matrix.target }}.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/opencode" --version
+          cd "$GITHUB_WORKSPACE"
+          node packages/cli/script/tailscale-release-smoke.mjs "$RUNNER_TEMP/opencode" .ci/bindings/test/fixtures/control.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencode-tailscale-${{ matrix.target }}
+          path: archives/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
