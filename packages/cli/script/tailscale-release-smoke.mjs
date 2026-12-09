@@ -1,6 +1,6 @@
 // Run against a relocated release and an isolated coordinator from the binding's test suite.
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdtemp, rm } from "node:fs/promises"
 import { request } from "node:http"
@@ -9,8 +9,11 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
 import { TailscaleNode } from "tailscale-js"
+import pkg from "../package.json" with { type: "json" }
 
 const [binary, controlFixture] = process.argv.slice(2)
+const version = execFileSync(binary, ["--version"], { encoding: "utf8" }).trim().replace(/^opencode v/, "")
+assert.ok(version.startsWith(`${pkg.version}-tailscale.`), `expected an upstream-based fork version, got ${version}`)
 const { startControl } = await import(pathToFileURL(path.resolve(controlFixture)))
 const home = await mkdtemp(path.join(tmpdir(), "opencode-release-"))
 const key = "tskey-auth-local-fixture"
@@ -54,6 +57,7 @@ try {
           assert.equal(res.statusCode, 200)
           const info = JSON.parse(Buffer.concat(await res.toArray()).toString())
           assert.equal(info.pid, cli.pid)
+          assert.equal(info.version, version)
         } finally {
           socket.destroy()
         }

@@ -80,6 +80,7 @@ export function versionBelongsToChannel(
 ) {
   if (version === undefined) return false
   if (version === installedVersion) return true
+  if (channel === "tailscale" && /^\d+\.\d+\.\d+-tailscale\.\d+(?:\.\d+)?$/.test(version)) return true
   const prefix = `0.0.0-${channel}-`
   if (!version.startsWith(prefix)) return false
   return /^\d+(?:\.\d+)?$/.test(version.slice(prefix.length))

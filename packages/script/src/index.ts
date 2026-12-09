@@ -36,6 +36,8 @@ const IS_PREVIEW = CHANNEL !== "latest"
 const VERSION = (() => {
   if (env.OPENCODE_VERSION) return env.OPENCODE_VERSION
   if (!IS_PREVIEW) throw new Error("OPENCODE_VERSION is required for latest-channel builds")
+  // API consumers check the upstream release for compatibility, even on the fork channel.
+  if (CHANNEL === "tailscale") return `${rootPkg.version}-tailscale.${previewBuildNumber()}`
   return `0.0.0-${CHANNEL}-${previewBuildNumber()}`
 })()
 
