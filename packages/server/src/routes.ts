@@ -139,8 +139,15 @@ export function createRoutes(
   options: ServerOptions = {},
   serviceURLs: () => ReadonlyArray<string> = () => [],
   overrides: LayerNode.Replacements = [],
+  isRelay?: RemoteAccess.RelayCheck,
 ) {
-  return makeRoutes(options.password ? Option.some(options.password) : Option.none(), options, serviceURLs, overrides)
+  return makeRoutes(
+    options.password ? Option.some(options.password) : Option.none(),
+    options,
+    serviceURLs,
+    overrides,
+    isRelay,
+  )
 }
 
 type InstanceNode = LayerNode.Provider<Instance.Service, never, typeof Node.tags.values.global>
@@ -169,6 +176,7 @@ function makeRoutes(
   serviceURLs: () => ReadonlyArray<string>,
   // Runtime-profile replacements (e.g. workerd) applied after the standard set, so later entries win.
   overrides: LayerNode.Replacements,
+  isRelay?: RemoteAccess.RelayCheck,
 ) {
   const auth = ServerAuth.Config.configLayer({ password })
   // Code Mode `opencode://` fetches go straight to this router, set once the router below is built. They carry the
@@ -265,7 +273,7 @@ function makeRoutes(
         Layer.provide(auth),
         HttpRouter.provideRequest(requestServices),
         Layer.merge(defectResponseLayer),
-        Layer.merge(RemoteAccess.layer.pipe(Layer.provide(auth))),
+        Layer.merge(RemoteAccess.layer(isRelay).pipe(Layer.provide(auth))),
         Layer.provideMerge(services),
         // MCP server names are path parameters, and clients name servers longer than find-my-way's default 100 characters.
         Layer.provideMerge(

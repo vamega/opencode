@@ -218,6 +218,8 @@ $ opencode --server http://dev-opencode:4096
 
 `--tailscale-port` changes the tailnet port. The usual `--hostname` and `--port` options configure the host listener, which defaults to loopback. Ctrl+C takes the foreground listener offline.
 
+A managed policy that denies `experimental.server.pair` also blocks remote access over Tailscale. Local clients can still use the managed service over loopback.
+
 For a short-lived process, pass `--tailscale-ephemeral`. Each run enrolls with a fresh machine identity and uses temporary local state.
 
 ```bash

@@ -7,7 +7,7 @@ import { Global } from "@opencode/util/global"
 import { OPENCODE_ARTIFACT, OPENCODE_CHANNEL, OPENCODE_VERSION } from "./version"
 import { AppProcess } from "@opencode/util/process"
 import { randomBytes, randomUUID } from "node:crypto"
-import { Effect, Option, Redacted, Schema } from "effect"
+import { Deferred, Effect, Option, Redacted, Schema } from "effect"
 import { PersistentPty } from "@opencode/schema/persistent-pty"
 import { HttpServer } from "effect/http"
 import { NetAddress } from "effect/net"
@@ -102,6 +102,8 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       const instanceID = randomUUID()
       const transform = yield* WebUi.handler()
       const remote = { urls: [] as ReadonlyArray<string>, tailnet: [] as ReadonlyArray<string> }
+      const relayPorts = new Set<number>()
+      const tailnetPolicy = yield* Deferred.make<Effect.Effect<string | undefined>>()
       const launch = start(
         {
           app: {
@@ -171,6 +173,8 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
                               port: address.port,
                             },
                             enrollment,
+                            relayPorts,
+                            policy: Deferred.await(tailnetPolicy).pipe(Effect.flatten),
                             publish: (urls) => {
                               remote.tailnet = urls
                             },
@@ -202,6 +206,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
             },
         transform,
         () => [...remote.urls, ...remote.tailnet],
+        relayPorts,
       )
       const server = yield* launch.pipe(
         Effect.catch((error) => {
@@ -232,6 +237,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
         }),
       )
       if (server === undefined) return
+      yield* Deferred.succeed(tailnetPolicy, server.remoteAccessDenied)
       if (registrationFile) finishStartupReport()
       if (registrationFile !== undefined && config.remote !== undefined && NetAddress.isInetAddress(server.address)) {
         const bound = NetAddress.formatIp(server.address.address)
@@ -257,6 +263,8 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       console.log(options.mode === "stdio" ? JSON.stringify({ url }) : `server listening on ${url}`)
       if (foreground && !environmentPassword) console.log(`server password ${password}`)
       if (options.tailscale) {
+        const denied = yield* server.remoteAccessDenied
+        if (denied !== undefined) return yield* Effect.fail(new Error(denied))
         if (!NetAddress.isInetAddress(server.address))
           return yield* Effect.fail(new Error("Tailscale requires a TCP server"))
         const { serveTailnet } = yield* Effect.promise(() => import("./services/tailscale"))
@@ -272,6 +280,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
             remote.tailnet = urls
             for (const url of urls) console.log(`tailscale listening on ${url}`)
           },
+          relayPorts,
         )
       }
       return yield* options.mode === "service"

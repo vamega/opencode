@@ -481,6 +481,13 @@ test.concurrent("a policy that turns off remote access refuses it before the CLI
     for (const args of [
       ["pair", "--remote", "--yes"],
       ["service", "set", "remote", "true"],
+      ...(process.platform === "win32"
+        ? []
+        : [
+            ["service", "tailscale", "enable"],
+            ["pair", "--tailscale"],
+            ["serve", "--port", "0", "--tailscale"],
+          ]),
     ]) {
       const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "../src/index.ts"), ...args], {
         env: serviceEnv(service.root, content),
@@ -501,6 +508,8 @@ test.concurrent("a policy that turns off remote access refuses it before the CLI
     )
     expect(config.remote).toBeUndefined()
     expect(config.remoteAccepted).toBeUndefined()
+    const profile = path.join(service.root, "state", "opencode", "tailscale", "managed", "service-local", "profile.json")
+    expect(await Bun.file(profile).exists()).toBe(false)
   } finally {
     await stopManagedService(service)
   }

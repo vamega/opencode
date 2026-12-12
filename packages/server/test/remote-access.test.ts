@@ -1,6 +1,7 @@
 import { expect } from "bun:test"
 import { Context, Effect, Layer, Option } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
+import { request as httpRequest } from "node:http"
 import { tmpdirScoped } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { ServerAuth } from "../src/auth"
@@ -79,18 +80,41 @@ it.live("remote access works without the policy", () =>
   }),
 )
 
-it.live("the server process reports the policy so the CLI skips the remote access tunnel", () =>
+it.live("the server reports remote access policy and treats relayed loopback traffic as remote", () =>
   Effect.gen(function* () {
     const tmp = yield* tmpdirScoped("opencode-remote-access-")
-    const server = yield* ServerProcess.start<never, never>({
-      hostname: "127.0.0.1",
-      port: 0,
-      password: "secret",
-      database: { path: ":memory:" },
-      models: { fetch: false },
-      fs: { filewatcher: false },
-      config: { directory: tmp.path, project: false, content: deny },
-    })
+    const relayPorts = new Set<number>()
+    const server = yield* ServerProcess.start<never, never>(
+      {
+        hostname: "127.0.0.1",
+        port: 0,
+        password: "secret",
+        database: { path: ":memory:" },
+        models: { fetch: false },
+        fs: { filewatcher: false },
+        config: { directory: tmp.path, project: false, content: deny },
+      },
+      undefined,
+      undefined,
+      undefined,
+      relayPorts,
+    )
     expect(yield* server.remoteAccessDenied).toBe(message)
+    const url = new URL("/api/info", HttpServer.formatAddress(server.address))
+    const headers = { authorization: password }
+    expect((yield* Effect.promise(() => fetch(url, { headers }))).status).toBe(200)
+    const status = yield* Effect.promise(
+      () =>
+        new Promise<number | undefined>((resolve, reject) => {
+          const request = httpRequest(url, { headers, agent: false }, (response) => {
+            response.resume()
+            resolve(response.statusCode)
+          })
+          request.on("error", reject)
+          request.on("socket", (socket) => socket.once("connect", () => relayPorts.add(socket.localPort!)))
+          request.end()
+        }),
+    )
+    expect(status).toBe(403)
   }),
 )

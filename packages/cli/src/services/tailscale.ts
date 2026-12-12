@@ -41,6 +41,7 @@ export const serveTailnet = Effect.fnUntraced(function* (
   state: string,
   target: Target,
   onListen: (urls: string[]) => void,
+  relayPorts: Set<number>,
   managed?: { readonly directory: string; readonly status: (status: Tailnet.Status) => void },
 ) {
   const nativeError = (cause: unknown) => (managed ? new TailnetLibraryError(cause) : cause)
@@ -134,7 +135,7 @@ export const serveTailnet = Effect.fnUntraced(function* (
     while (!signal.aborted) {
       const connection = await listener.accept()
       if (signal.aborted) connection.destroy()
-      else forwardConnection(connection, target, sockets)
+      else forwardConnection(connection, target, sockets, relayPorts)
     }
   })
 })
@@ -164,7 +165,7 @@ export async function prepareTailnetLibraries(assets: TailnetAssets, bin: string
 }
 
 // Relay bytes untouched so HTTP upgrades, streaming responses and Basic authentication all use the regular server.
-export function forwardConnection(peer: Duplex, target: Target, sockets: Set<Duplex>) {
+export function forwardConnection(peer: Duplex, target: Target, sockets: Set<Duplex>, relayPorts?: Set<number>) {
   const local = createConnection({ ...target, allowHalfOpen: true })
   const abort = () => {
     peer.destroy()
@@ -178,5 +179,13 @@ export function forwardConnection(peer: Duplex, target: Target, sockets: Set<Dup
       if (!socket.readableEnded || !socket.writableFinished) abort()
     })
   }
-  peer.pipe(local).pipe(peer)
+  // Identify relayed requests by their actual socket before forwarding any bytes.
+  local.once("connect", () => {
+    const port = local.localPort
+    if (port !== undefined && relayPorts) {
+      relayPorts.add(port)
+      local.once("close", () => relayPorts.delete(port))
+    }
+    peer.pipe(local).pipe(peer)
+  })
 }

@@ -1,6 +1,6 @@
 import { Tailnet } from "@opencode/schema/tailnet"
 import { Global } from "@opencode/util/global"
-import { Cause, Effect, Fiber, FileSystem, Redacted, Schema, Semaphore } from "effect"
+import { Cause, Effect, Fiber, FileSystem, Option, Redacted, Schema, Semaphore } from "effect"
 import path from "node:path"
 import { Env } from "../env"
 import { serveTailnet, TailnetIdentityLockError, TailnetLibraryError } from "./tailscale"
@@ -20,6 +20,8 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
   readonly registration: string
   readonly target: { host: string; port: number }
   readonly enrollment: ReturnType<typeof Env.takeTailscaleEnrollment>
+  readonly policy: Effect.Effect<string | undefined>
+  readonly relayPorts: Set<number>
   readonly publish: (urls: readonly string[]) => void
 }) {
   const global = yield* Global.Service
@@ -38,6 +40,10 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
     status = next
     input.publish(next.state === "online" ? next.urls : [])
   }
+  const assertAllowed = Effect.gen(function* () {
+    const denied = yield* input.policy
+    if (denied !== undefined) return yield* Effect.fail(new TailnetControlError(denied))
+  })
   const start = Effect.fnUntraced(function* (authKey?: Redacted.Redacted<string>) {
     const settings = { hostname: profile.hostname, port: profile.port }
     update({ state: "starting", ...settings })
@@ -46,9 +52,11 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
       global.state,
       input.target,
       (urls) => update({ state: "online", ...settings, urls }),
+      input.relayPorts,
       { directory: path.join(directory, "identity"), status: update },
     )
-    fiber = yield* run.pipe(
+    fiber = yield* assertAllowed.pipe(
+      Effect.andThen(run),
       Effect.scoped,
       Effect.interruptible,
       Effect.catchCause((cause) =>
@@ -59,7 +67,9 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
             state: "error",
             ...settings,
             message:
-              error instanceof TailnetLibraryError || error instanceof TailnetIdentityLockError
+              error instanceof TailnetControlError ||
+              error instanceof TailnetLibraryError ||
+              error instanceof TailnetIdentityLockError
                 ? error.message
                 : "Tailscale could not start or its listener stopped. Check the tailnet connection, then enable it again.",
           })
@@ -99,6 +109,11 @@ export const manageTailnet = Effect.fnUntraced(function* (input: {
   const change = Effect.fnUntraced(function* (command: Tailnet.Command, enrollment?: Enrollment) {
     if (command.action === "status") return status
     const enabled = command.action === "enable"
+    if (enabled && Option.isNone(yield* assertAllowed.pipe(Effect.interruptible, Effect.timeoutOption("5 seconds")))) {
+      return yield* Effect.fail(
+        new TailnetControlError("OpenCode is still starting. Try again when the service is ready."),
+      )
+    }
     const hostname = enabled ? (command.hostname ?? profile.hostname) : profile.hostname
     const port = enabled ? (command.port ?? profile.port) : profile.port
     const controlURL = enabled ? (enrollment?.controlURL ?? profile.controlURL) : profile.controlURL
