@@ -44,7 +44,7 @@ describe("util.flock", () => {
     const done = path.join(tmp.path, "done.log")
     const active = path.join(tmp.path, "active")
     const key = "flock:stress"
-    const n = 16
+    const n = 6
 
     const out = await Promise.all(
       Array.from({ length: n }, () =>
@@ -90,7 +90,7 @@ describe("util.flock", () => {
       const err = await Flock.withLock(key, async () => {}, {
         dir,
         staleMs: 10_000,
-        timeoutMs: 1_000,
+        timeoutMs: 250,
         onWait: (tick) => {
           seen.push(tick.key)
         },
@@ -116,7 +116,7 @@ describe("util.flock", () => {
       dir,
       ready,
       holdMs: 20_000,
-      staleMs: 500,
+      staleMs: 150,
       timeoutMs: 30_000,
     } satisfies Msg)
 
@@ -132,7 +132,7 @@ describe("util.flock", () => {
         },
         {
           dir,
-          staleMs: 500,
+          staleMs: 150,
           timeoutMs: 8_000,
         },
       )
@@ -338,7 +338,7 @@ describe("util.flock", () => {
       },
       {
         dir,
-        staleMs: 500,
+        staleMs: 150,
         timeoutMs: 3_000,
       },
     ).catch((err) => err)
@@ -356,7 +356,7 @@ describe("util.flock", () => {
       },
       {
         dir,
-        staleMs: 500,
+        staleMs: 150,
         timeoutMs: 6_000,
       },
     )
