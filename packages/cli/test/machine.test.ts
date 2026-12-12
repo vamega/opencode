@@ -20,9 +20,14 @@ import {
 } from "../src/commands/handlers/machine/common"
 import { runMachineUpdate, type MachineUpdateInput } from "../src/commands/handlers/machine/update"
 import { Runtime } from "../src/framework/runtime"
-import { isLoopback, parseServerURL, serverURLs } from "../src/services/service-urls"
+import { inferServerURL, isLoopback, parseServerURL, serverURLs } from "../src/services/service-urls"
 
 describe("machine reach", () => {
+  test("infers HTTP only for loopback server names", () => {
+    expect(inferServerURL("localhost:4096")).toBe("http://localhost:4096")
+    expect(inferServerURL("devbox.example.ts.net:4096")).toBe("https://devbox.example.ts.net:4096")
+  })
+
   test.each([
     { hostname: "localhost", loopback: true },
     { hostname: "localhost.", loopback: true },

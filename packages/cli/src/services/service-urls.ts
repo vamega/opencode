@@ -1,5 +1,6 @@
 import { Effect, Option } from "effect"
-export { isLoopback } from "@opencode/util/loopback"
+import { isLoopback } from "@opencode/util/loopback"
+export { isLoopback }
 
 export function parseServerURL(value: string) {
   const url = new URL(value)
